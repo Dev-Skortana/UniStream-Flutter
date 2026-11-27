@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:unistream/Services/Features/Chrome_Safari/Chrome_Safari_Custom.dart';
 import 'package:unistream/Views/Templates/Bouton_Theme.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
@@ -26,6 +27,18 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// Seule la page PRINCIPALE est limitée à ce domaine : les lecteurs vidéo
   /// sont dans des iframes hébergées ailleurs et restent autorisés.
   late final String _domaineAutorise;
+
+  /// Nom du site sans son extension (« juststreami » pour juststreami.boats).
+  /// Ces sites changent souvent d'extension (.sbs → .boats → …) et redirigent
+  /// vers la nouvelle : une redirection vers le même nom reste autorisée.
+  late final String _nomDuSite;
+
+  /// La page principale a fini de charger au moins une fois.
+  bool _pageChargee = false;
+
+  /// Problème à signaler (page bloquée, erreur réseau ou HTTP), avec un
+  /// bouton « Ouvrir dans le navigateur ». null : rien à signaler.
+  String? _probleme;
 
   /// Nullable : la WebView peut être détruite avant d'avoir été créée,
   /// et on le remet à null dans dispose() pour bloquer tout appel tardif.
@@ -58,6 +71,30 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     _domaineAutorise = labels.length >= 2
         ? labels.sublist(labels.length - 2).join(".")
         : nameSite;
+    _nomDuSite = _nom(nameSite);
+  }
+
+  /// « juststreami » pour « www.juststreami.boats ».
+  static String _nom(String host) {
+    final List<String> labels = host.split(".");
+    return labels.length >= 2 ? labels[labels.length - 2] : host;
+  }
+
+  void _signaler(String message) {
+    debugPrint("[Lecture] $message");
+    if (mounted && _probleme == null) setState(() => _probleme = message);
+  }
+
+  Future<void> _ouvrirDansLeNavigateur() async {
+    final Uri? actuelle = await _webViewController?.getUrl();
+    final String lien = actuelle?.toString() ?? widget.UrlSiteVideo;
+    try {
+      await ChromeSafariCustom().open(url: WebUri(lien));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Impossible d'ouvrir le navigateur : $e")));
+    }
   }
 
   @override
@@ -71,7 +108,9 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   bool _estSurLeSite(Uri? url) {
     if (url == null) return false;
     final String host = url.host;
-    return host == _domaineAutorise || host.endsWith(".$_domaineAutorise");
+    return host == _domaineAutorise ||
+        host.endsWith(".$_domaineAutorise") ||
+        _nom(host) == _nomDuSite;
   }
 
   /// Bloque les redirections publicitaires de la page principale
@@ -92,6 +131,11 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     if (_estSurLeSite(url)) return NavigationActionPolicy.ALLOW;
 
     debugPrint("[Lecture] redirection bloquée vers ${url?.host}");
+    // Avant le premier chargement, un blocage laisse un écran noir : on le
+    // dit, et on propose le navigateur. Après, c'est une pub : on se tait.
+    if (!_pageChargee) {
+      _signaler("Le site a voulu aller sur ${url?.host} : bloqué.");
+    }
     return NavigationActionPolicy.CANCEL;
   }
 
@@ -163,9 +207,31 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
           appBar: AppBar(
             title: Text("Visionnage sur $nameSite"),
             centerTitle: true,
-            actions: const [BoutonTheme()],
+            actions: [
+              IconButton(
+                tooltip: "Ouvrir dans le navigateur",
+                icon: const Icon(Icons.open_in_browser),
+                onPressed: _ouvrirDansLeNavigateur,
+              ),
+              const BoutonTheme(),
+            ],
           ),
-          body: InAppWebView(
+          body: Column(children: [
+            if (_probleme != null)
+              MaterialBanner(
+                leading: const Icon(Icons.warning_amber_rounded),
+                content: Text("$_probleme\nLa page peut rester noire ici : "
+                    "le navigateur, lui, l'ouvre en général."),
+                actions: [
+                  TextButton(
+                      onPressed: () => setState(() => _probleme = null),
+                      child: const Text("Fermer")),
+                  FilledButton(
+                      onPressed: _ouvrirDansLeNavigateur,
+                      child: const Text("Ouvrir dans le navigateur")),
+                ],
+              ),
+            Expanded(child: InAppWebView(
               initialSettings: InAppWebViewSettings(
                 javaScriptEnabled: true,
                 // Les pop-ups sont la 1re source de pubs : on les refuse.
@@ -179,13 +245,27 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                 _webViewController = controller;
               },
               shouldOverrideUrlLoading: _filtrerNavigation,
+              onReceivedError: (controller, request, error) {
+                if (request.isForMainFrame ?? true) {
+                  _signaler("Page impossible à charger : ${error.description}");
+                }
+              },
+              onReceivedHttpError: (controller, request, reponse) {
+                if (request.isForMainFrame ?? true) {
+                  _signaler("Le site a répondu ${reponse.statusCode} "
+                      "(${request.url.host}).");
+                }
+              },
               onLoadStop: (controller, url) async {
+                debugPrint("[Lecture] page chargée : $url");
+                _pageChargee = true;
                 await Future.delayed(const Duration(milliseconds: 100));
                 if (!mounted) return; // écran quitté pendant l'attente
                 await _selectEpisodeIfNeeded();
               },
               initialUrlRequest:
                   URLRequest(url: WebUri(widget.UrlSiteVideo)))),
+          ])),
     );
   }
 }
