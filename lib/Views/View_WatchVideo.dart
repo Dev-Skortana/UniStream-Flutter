@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -40,6 +41,16 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// bouton « Ouvrir dans le navigateur ». null : rien à signaler.
   String? _probleme;
 
+  /// Le bandeau affiché vient d'une erreur HTTP (et peut donc disparaître
+  /// si la page se recharge d'elle-même).
+  bool _problemeHttp = false;
+
+  /// Erreur HTTP de la page principale pas encore affichée : les pages de
+  /// vérification anti-robots répondent 503 puis rechargent la page une fois
+  /// le contrôle passé. On n'affiche l'erreur que si rien ne repart en 5 s.
+  Timer? _minuteurErreurHttp;
+  static const Duration _delaiErreurHttp = Duration(seconds: 5);
+
   /// Nullable : la WebView peut être détruite avant d'avoir été créée,
   /// et on le remet à null dans dispose() pour bloquer tout appel tardif.
   InAppWebViewController? _webViewController;
@@ -80,9 +91,35 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     return labels.length >= 2 ? labels[labels.length - 2] : host;
   }
 
-  void _signaler(String message) {
+  void _signaler(String message, {bool http = false}) {
     debugPrint("[Lecture] $message");
-    if (mounted && _probleme == null) setState(() => _probleme = message);
+    if (mounted && _probleme == null) {
+      setState(() {
+        _probleme = message;
+        _problemeHttp = http;
+      });
+    }
+  }
+
+  /// Erreur HTTP de la page principale : affichée seulement si aucune
+  /// nouvelle navigation ne démarre dans les 5 s.
+  void _signalerErreurHttpPlusTard(String message) {
+    debugPrint("[Lecture] $message (en attente)");
+    _minuteurErreurHttp?.cancel();
+    _minuteurErreurHttp =
+        Timer(_delaiErreurHttp, () => _signaler(message, http: true));
+  }
+
+  /// Une navigation de la page principale démarre : une erreur HTTP en
+  /// attente ou affichée concernait la tentative précédente.
+  void _nouvelleNavigation() {
+    _minuteurErreurHttp?.cancel();
+    if (_problemeHttp && _probleme != null && mounted) {
+      setState(() {
+        _probleme = null;
+        _problemeHttp = false;
+      });
+    }
   }
 
   Future<void> _ouvrirDansLeNavigateur() async {
@@ -102,6 +139,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     // Le widget InAppWebView détruit LUI-MÊME son contrôleur : l'appeler ici
     // une deuxième fois provoquait « used after being disposed ».
     _webViewController = null;
+    _minuteurErreurHttp?.cancel();
     super.dispose();
   }
 
@@ -252,10 +290,11 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
               },
               onReceivedHttpError: (controller, request, reponse) {
                 if (request.isForMainFrame ?? true) {
-                  _signaler("Le site a répondu ${reponse.statusCode} "
-                      "(${request.url.host}).");
+                  _signalerErreurHttpPlusTard("Le site a répondu "
+                      "${reponse.statusCode} (${request.url.host}).");
                 }
               },
+              onLoadStart: (controller, url) => _nouvelleNavigation(),
               onLoadStop: (controller, url) async {
                 debugPrint("[Lecture] page chargée : $url");
                 _pageChargee = true;
