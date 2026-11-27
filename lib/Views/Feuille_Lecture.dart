@@ -103,12 +103,14 @@ class FeuilleLectureState extends State<FeuilleLecture> {
   Future<void> _regarder(int index) async {
     try {
       final (lien, requete) = await _vm.preparer(index);
+      final secours = _vm.sources.value[index].secours;
       if (!mounted) return;
       final ep = _vm.episode.value;
       // La feuille reste ouverte dessous : au retour, ‹ › enchaîne l'épisode.
       await Navigator.of(context).push(MaterialPageRoute(
           builder: (_) => ViewWatchvideo(
                 UrlSiteVideo: lien,
+                liensSecours: secours,
                 RequestEpisode: requete,
                 episode_into_caracteres: ep == null ? '' : '${ep.$2}',
               )));
@@ -359,8 +361,8 @@ class FeuilleLectureState extends State<FeuilleLecture> {
 
       case EtatRecherche.resultats:
         final sources = _vm.sources.value;
-        final derniereRetenue = sources.isNotEmpty &&
-            _vm.estDerniereSource(sources[_vm.choisie.value]);
+        final derniereRetenue =
+            sources.isNotEmpty && _vm.estDerniereSource(_vm.choisie.value);
         return ListView(
           padding: marge,
           children: [
@@ -395,7 +397,7 @@ class FeuilleLectureState extends State<FeuilleLecture> {
                   rang: (i + 1).toString().padLeft(2, '0'),
                   accent: _accent(context, i),
                   choisie: i == _vm.choisie.value,
-                  derniere: _vm.estDerniereSource(sources[i]),
+                  derniere: _vm.estDerniereSource(i),
                   onTap: () => _vm.choisirSource(i),
                   onLongPress: () {
                     _vm.choisirSource(i);
@@ -754,7 +756,8 @@ class _TuileSource extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Semantics(
       selected: choisie,
-      label: '${source.site}, ${source.domaine}',
+      label: '${source.site}, ${source.domaine}'
+          '${source.secours.isEmpty ? '' : ', et ${source.secours.length} autre domaine'}',
       child: Material(
         color: choisie
             ? cs.primaryContainer.withValues(alpha: 0.45)
@@ -788,7 +791,7 @@ class _TuileSource extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(source.site,
+                          Text(source.nomSite,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -846,8 +849,27 @@ class _TuileSource extends StatelessWidget {
                   padding: const EdgeInsets.only(right: 10),
                   child: Row(
                     children: [
+                      // la langue a sa place : le nom tronqué ne la cache plus
+                      if (source.langues.isNotEmpty) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(
+                              border: Border.all(color: cs.outline),
+                              borderRadius: BorderRadius.circular(6)),
+                          child: Text(source.langues.join('/'),
+                              style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: cs.onSurface)),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
                       Expanded(
-                        child: Text(source.domaine,
+                        child: Text(
+                            source.secours.isEmpty
+                                ? source.domaine
+                                : '${source.domaine} +${source.secours.length}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(

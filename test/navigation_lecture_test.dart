@@ -107,6 +107,30 @@ void main() {
       expect(s.length, 1);
     });
 
+    test('même site et même langue sur deux domaines : une tuile + un secours', () {
+      final (s, _) = NavigationLecture.depuisServeur({
+        'sources': [
+          src('JustStream', 'trouve', page: 'https://juststreami.boats/e2.html', cible: 'episode', langues: ['VF']),
+          src('JustStream', 'trouve', page: 'https://juststreami.lol/e2.html', cible: 'episode', langues: ['VF']),
+          src('JustStream', 'trouve', page: 'https://juststreami.lol/vostfr/e2.html', cible: 'episode', langues: ['VOSTFR']),
+        ]
+      });
+      expect(s.map((x) => x.site), ['JustStream · VF', 'JustStream · VOSTFR']);
+      expect(s.first.secours, ['https://juststreami.lol/e2.html']);
+      expect(s.first.nomSite, 'JustStream');
+    });
+
+    test('une seule tuile « Dernière utilisée » : le nom exact passe avant le site', () {
+      final s = [
+        const SourceLecture(site: 'JustStream · VOSTFR', lien: 'a'),
+        const SourceLecture(site: 'JustStream · VF', lien: 'b'),
+      ];
+      expect(NavigationLecture.indexDerniere(s, 'JustStream · VF'), 1);
+      expect(NavigationLecture.indexDerniere(s, 'JustStream'), 0);
+      expect(NavigationLecture.indexDerniere(s, 'Vostfree'), -1);
+      expect(NavigationLecture.indexDerniere(s, null), -1);
+    });
+
     test('dernière source « Anime-sama » retrouvée parmi « Anime-sama · VF »', () {
       final s = [
         const SourceLecture(site: 'JustStream · VF', lien: 'a'),

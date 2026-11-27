@@ -11,9 +11,14 @@ class ViewWatchvideo extends StatefulWidget {
   final String RequestEpisode;
   final String episode_into_caracteres;
 
+  /// Même page sur d'autres domaines du site, essayés si [UrlSiteVideo] ne
+  /// répond pas (domaine mort ou injoignable depuis le téléphone).
+  final List<String> liensSecours;
+
   const ViewWatchvideo(
       {super.key,
       required this.UrlSiteVideo,
+      this.liensSecours = const [],
       this.RequestEpisode = "",
       this.episode_into_caracteres = ""});
 
@@ -22,12 +27,12 @@ class ViewWatchvideo extends StatefulWidget {
 }
 
 class _ViewWatchvideoState extends State<ViewWatchvideo> {
-  late final String nameSite;
+  late String nameSite;
 
   /// Domaine du site de lecture (« anime-sama.to », « vostfree.ws »…).
   /// Seule la page PRINCIPALE est limitée à ce domaine : les lecteurs vidéo
   /// sont dans des iframes hébergées ailleurs et restent autorisés.
-  late final String _domaineAutorise;
+  late String _domaineAutorise;
 
   /// Nom du site sans son extension (« juststreami » pour juststreami.boats).
   /// Ces sites changent souvent d'extension (.sbs → .boats → …) et redirigent
@@ -36,6 +41,25 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
 
   /// La page principale a fini de charger au moins une fois.
   bool _pageChargee = false;
+
+  /// La navigation en cours de la page principale a échoué : le onLoadStop
+  /// qui suit est celui de la page d'erreur de la WebView, pas du site.
+  bool _echecNavigation = false;
+
+  /// Domaines de secours pas encore essayés.
+  late final List<String> _secoursRestants = [...widget.liensSecours];
+
+  /// Erreurs réseau (le domaine ne répond pas) : un autre domaine peut marcher.
+  /// Une IP 127.0.0.1 (CONNECTION_REFUSED) vient du DNS utilisé par le
+  /// téléphone : le domaine y est filtré ou bloqué.
+  static const List<String> _erreursReseau = [
+    "ERR_CONNECTION_REFUSED",
+    "ERR_NAME_NOT_RESOLVED",
+    "ERR_ADDRESS_UNREACHABLE",
+    "ERR_CONNECTION_TIMED_OUT",
+    "ERR_CONNECTION_RESET",
+    "ERR_CONNECTION_CLOSED",
+  ];
 
   /// Problème à signaler (page bloquée, erreur réseau ou HTTP), avec un
   /// bouton « Ouvrir dans le navigateur ». null : rien à signaler.
@@ -77,12 +101,36 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   @override
   void initState() {
     super.initState();
-    nameSite = Uri.tryParse(widget.UrlSiteVideo)?.host ?? widget.UrlSiteVideo;
+    _definirSite(widget.UrlSiteVideo);
+    _nomDuSite = _nom(nameSite);
+  }
+
+  void _definirSite(String lien) {
+    nameSite = Uri.tryParse(lien)?.host ?? lien;
     final List<String> labels = nameSite.split(".");
     _domaineAutorise = labels.length >= 2
         ? labels.sublist(labels.length - 2).join(".")
         : nameSite;
-    _nomDuSite = _nom(nameSite);
+  }
+
+  /// La page principale n'a pas pu charger. Erreur réseau avant tout
+  /// chargement et un domaine de secours reste : on l'essaie en silence.
+  void _echecPagePrincipale(WebResourceError error) {
+    _echecNavigation = true;
+    if (!mounted) return;
+    final String detail = error.description;
+    final bool reseau = _erreursReseau.any(detail.contains);
+    final InAppWebViewController? controller = _webViewController;
+    if (reseau && !_pageChargee && _secoursRestants.isNotEmpty && controller != null) {
+      final String suivant = _secoursRestants.removeAt(0);
+      debugPrint("[Lecture] $nameSite ne répond pas ($detail) : essai de $suivant");
+      setState(() => _definirSite(suivant));
+      controller.loadUrl(urlRequest: URLRequest(url: WebUri(suivant)));
+      return;
+    }
+    _signaler(reseau
+        ? "$nameSite ne répond pas depuis le téléphone ($detail)."
+        : "Page impossible à charger : $detail");
   }
 
   /// « juststreami » pour « www.juststreami.boats ».
@@ -284,9 +332,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
               },
               shouldOverrideUrlLoading: _filtrerNavigation,
               onReceivedError: (controller, request, error) {
-                if (request.isForMainFrame ?? true) {
-                  _signaler("Page impossible à charger : ${error.description}");
-                }
+                if (request.isForMainFrame ?? true) _echecPagePrincipale(error);
               },
               onReceivedHttpError: (controller, request, reponse) {
                 if (request.isForMainFrame ?? true) {
@@ -294,8 +340,13 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                       "${reponse.statusCode} (${request.url.host}).");
                 }
               },
-              onLoadStart: (controller, url) => _nouvelleNavigation(),
+              onLoadStart: (controller, url) {
+                _echecNavigation = false;
+                _nouvelleNavigation();
+              },
               onLoadStop: (controller, url) async {
+                // page d'erreur de la WebView : rien de chargé, rien à sélectionner
+                if (_echecNavigation) return;
                 debugPrint("[Lecture] page chargée : $url");
                 _pageChargee = true;
                 await Future.delayed(const Duration(milliseconds: 100));

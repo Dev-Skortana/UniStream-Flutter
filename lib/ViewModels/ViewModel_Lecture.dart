@@ -81,9 +81,17 @@ class ViewmodelLecture {
 
   bool estVu((int, int) ep) => suivi.value?.vus.contains(ep) ?? false;
 
-  bool estDerniereSource(SourceLecture s) =>
-      derniereSource != null &&
-      s.site.toLowerCase() == derniereSource!.trim().toLowerCase();
+  /// Tuile de la dernière source utilisée (-1 : aucune). Calculée une fois
+  /// par recherche : une seule tuile porte « Dernière utilisée ».
+  int indexDerniere = -1;
+
+  bool estDerniereSource(int index) => index == indexDerniere;
+
+  void _afficherSources(List<SourceLecture> trouvees) {
+    indexDerniere = NavigationLecture.indexDerniere(trouvees, derniereSource);
+    sources.value = trouvees;
+    choisie.value = indexDerniere < 0 ? 0 : indexDerniere;
+  }
 
   Future<void> demarrer() async {
     try {
@@ -102,6 +110,7 @@ class ViewmodelLecture {
     etat.value = EtatRecherche.enCours;
     erreur.value = null;
     sources.value = const [];
+    indexDerniere = -1;
     sansLien.value = const [];
     provenance.value = null;
     final e = episode.value;
@@ -115,9 +124,8 @@ class ViewmodelLecture {
       });
       if (generation != _generation) return;
       final trouvees = NavigationLecture.sources(resultats);
-      sources.value = trouvees;
+      _afficherSources(trouvees);
       provenance.value = ProvenanceSources.telephone;
-      choisie.value = NavigationLecture.sourceParDefaut(trouvees, derniereSource);
       etat.value = trouvees.isEmpty ? EtatRecherche.aucun : EtatRecherche.resultats;
     } catch (err) {
       if (generation != _generation) return;
@@ -148,10 +156,9 @@ class ViewmodelLecture {
         debugPrint("[Lecture] serveur : aucune source (${sites.map((s) => s.libelle).join(', ')})");
         return false;
       }
-      sources.value = trouvees;
+      _afficherSources(trouvees);
       sansLien.value = sites;
       provenance.value = ProvenanceSources.serveur;
-      choisie.value = NavigationLecture.sourceParDefaut(trouvees, derniereSource);
       etat.value = EtatRecherche.resultats;
       return true;
     } on ApiUnistreamException catch (err) {
@@ -201,6 +208,7 @@ class ViewmodelLecture {
         site: source.site,
       );
       derniereSource = source.site;
+      indexDerniere = index;
       await _lireSuivi();
     } catch (err) {
       // L'historique ne doit jamais empêcher de regarder.

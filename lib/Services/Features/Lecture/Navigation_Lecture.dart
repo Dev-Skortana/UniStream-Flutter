@@ -14,11 +14,20 @@ class SourceLecture {
   /// « VF », « VOSTFR »… (vide si inconnue ou recherche du téléphone).
   final List<String> langues;
 
+  /// Même site, même langue, autre domaine (juststreami.boats / .lol) : essayés
+  /// dans l'ordre si [lien] ne répond pas. Ces sites changent souvent
+  /// d'extension et l'index du serveur garde parfois l'ancienne.
+  final List<String> secours;
+
   const SourceLecture(
       {required this.site,
       required this.lien,
       this.requete,
-      this.langues = const []});
+      this.langues = const [],
+      this.secours = const []});
+
+  /// « JustStream » pour « JustStream · VF » (la langue est affichée à part).
+  String get nomSite => site.split(' · ').first;
 
   /// « anime-sama.to » ; le lien entier s'il n'est pas une URL valide.
   String get domaine {
@@ -69,6 +78,8 @@ class NavigationLecture {
     final sansLien = <SiteSansLien>[];
     final vus = <String>{};
     final sitesAvecLien = <String>{};
+    // « site · langue » + cible + requête → position dans [sources]
+    final parCle = <String, int>{};
     for (final brut in (reponse['sources'] as List? ?? const [])) {
       final s = (brut as Map).cast<String, dynamic>();
       final site = '${s['site'] ?? s['id_site'] ?? 'Source'}';
@@ -87,12 +98,25 @@ class NavigationLecture {
       if (!vus.add(page)) continue;
       final langues = [for (final l in (s['langues'] as List? ?? const [])) '$l'];
       sitesAvecLien.add(site);
+      // « Anime-sama · VF » et « Anime-sama · VOSTFR » : deux tuiles distinctes
+      final libelle = langues.isEmpty ? site : '$site · ${langues.join('/')}';
+      final requeteLecture = cible == 'saison' ? requete : '';
+      final cle = '$libelle|$cible|$requeteLecture';
+      final deja = parCle[cle];
+      if (deja != null) {
+        // même tuile sur un autre domaine : lien de secours, pas une 2e tuile
+        final a = sources[deja];
+        sources[deja] = SourceLecture(
+            site: a.site,
+            lien: a.lien,
+            requete: a.requete,
+            langues: a.langues,
+            secours: [...a.secours, page]);
+        continue;
+      }
+      parCle[cle] = sources.length;
       sources.add(SourceLecture(
-          // « Anime-sama · VF » et « Anime-sama · VOSTFR » : deux tuiles distinctes
-          site: langues.isEmpty ? site : '$site · ${langues.join('/')}',
-          lien: page,
-          requete: cible == 'saison' ? requete : '',
-          langues: langues));
+          site: libelle, lien: page, requete: requeteLecture, langues: langues));
     }
     // un site qui a un lien pour une langue n'est pas « absent » (l'autre langue a pu l'être)
     final vusSansLien = <String>{};
@@ -105,14 +129,23 @@ class NavigationLecture {
     );
   }
 
-  /// Index de la source à présélectionner : la dernière utilisée si elle
-  /// fait partie des résultats (nom comparé sans casse), sinon la première.
-  static int sourceParDefaut(List<SourceLecture> sources, String? derniere) {
-    if (derniere == null) return 0;
+  /// Index de la dernière source utilisée parmi les résultats, -1 si absente.
+  /// Le nom exact (« JustStream · VF ») passe avant le nom du site seul : une
+  /// seule tuile est ainsi marquée « Dernière utilisée ».
+  static int indexDerniere(List<SourceLecture> sources, String? derniere) {
+    if (derniere == null) return -1;
     final d = derniere.trim().toLowerCase();
-    var i = sources.indexWhere((s) => s.site.toLowerCase() == d);
+    final i = sources.indexWhere((s) => s.site.toLowerCase() == d);
+    if (i >= 0) return i;
     // « Anime-sama » (historique d'une recherche du téléphone) ↔ « Anime-sama · VF »
-    if (i < 0) i = sources.indexWhere((s) => s.site.toLowerCase().split(' · ').first == d.split(' · ').first);
+    final base = d.split(' · ').first;
+    return sources.indexWhere((s) => s.nomSite.toLowerCase() == base);
+  }
+
+  /// Index de la source à présélectionner : la dernière utilisée si elle
+  /// fait partie des résultats, sinon la première.
+  static int sourceParDefaut(List<SourceLecture> sources, String? derniere) {
+    final i = indexDerniere(sources, derniere);
     return i < 0 ? 0 : i;
   }
 
