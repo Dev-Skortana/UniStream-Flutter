@@ -395,3 +395,18 @@ class ScriptsCinema {
 })();
 ''';
 }
+
+/// « LECTEUR  Moon » et « lecteur moon » désignent le même lecteur : on
+/// compare sans casse, sans espaces ni ponctuation.
+String cleLecteur(String libelle) =>
+    libelle.toLowerCase().replaceAll(RegExp(r'[^a-z0-9àâäéèêëîïôöùûüç]'), '');
+
+/// Lecteur retenu pour ce site, s'il est dans la page et n'est pas déjà
+/// celui en cours ; sinon null (rien à faire).
+int? lecteurARetenir(List<LecteurSite> lecteurs, String? retenu) {
+  if (retenu == null || retenu.isEmpty) return null;
+  for (final l in lecteurs) {
+    if (cleLecteur(l.libelle) == retenu) return l.actif ? null : l.index;
+  }
+  return null;
+}

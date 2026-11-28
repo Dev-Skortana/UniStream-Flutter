@@ -6,9 +6,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:unistream/Services/Features/Chrome_Safari/Chrome_Safari_Custom.dart';
+import 'package:unistream/Services/Features/Lecture/Lecteurs_Retenus.dart';
 import 'package:unistream/Services/Features/Lecture/Mode_Cinema.dart';
 import 'package:unistream/Services/Features/Lecture/Navigation_Lecture.dart';
 import 'package:unistream/Views/Helpers/Theme.dart';
+import 'package:unistream/Views/Templates/Tuile_Source.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 class ViewWatchvideo extends StatefulWidget {
@@ -35,6 +37,13 @@ class ViewWatchvideo extends StatefulWidget {
   /// l'heuristique.
   final SelecteursLecture selecteurs;
 
+  /// « Autre source » sans quitter l'écran : les sources de l'épisode, celle
+  /// en cours, et l'ouverture d'une autre (renvoie l'écran qui la lit).
+  /// [ouvrirSource] null : « Autre source » ramène à la feuille de lecture.
+  final List<SourceLecture> sources;
+  final int sourceEnCours;
+  final Future<Route<void>?> Function(int index)? ouvrirSource;
+
   const ViewWatchvideo(
       {super.key,
       required this.UrlSiteVideo,
@@ -45,7 +54,10 @@ class ViewWatchvideo extends StatefulWidget {
       this.enchainer,
       this.aPrecedent = false,
       this.aSuivant = false,
-      this.selecteurs = SelecteursLecture.aucun});
+      this.selecteurs = SelecteursLecture.aucun,
+      this.sources = const [],
+      this.sourceEnCours = -1,
+      this.ouvrirSource});
 
   @override
   State<ViewWatchvideo> createState() => _ViewWatchvideoState();
@@ -115,8 +127,18 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// paysage, et Retour en sort au lieu de quitter l'écran.
   bool _pleinEcran = false;
 
-  /// Recherche de l'épisode voisin en cours (‹ ›).
+  /// Recherche de l'épisode voisin (‹ ›) ou ouverture d'une autre source.
   bool _enchainement = false;
+  String _texteAttente = "";
+
+  /// Lecteur retenu pour ce site (clé normalisée), choisi d'office une fois
+  /// par écran ; [_noteRetenu] le signale sous les puces.
+  String? _retenu;
+  bool _retenuApplique = false;
+  String? _noteRetenu;
+
+  /// Site pour la mémoire des lecteurs : « JustStream », sinon le domaine.
+  String get _siteMemoire => widget.enTete?.site ?? nameSite;
 
   /// Chargement de la page, de 0 à 1.
   double _progression = 0;
@@ -162,6 +184,10 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     super.initState();
     _definirSite(widget.UrlSiteVideo);
     _nomDuSite = _nom(nameSite);
+    LecteursRetenus.lire(_siteMemoire).then((r) {
+      _retenu = r;
+      _appliquerRetenu();
+    });
   }
 
   void _definirSite(String lien) {
@@ -330,6 +356,21 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
       }
     });
     if (!e.trouve) _majScripts();
+    _appliquerRetenu();
+  }
+
+  /// Les boutons de la page sont connus : le lecteur retenu pour ce site
+  /// est choisi d'office, une fois.
+  void _appliquerRetenu() {
+    final EtatCinema? e = _etatCinema;
+    if (_retenuApplique || e == null || !mounted) return;
+    final int? i = lecteurARetenir(e.lecteurs, _retenu);
+    if (i == null) return;
+    _retenuApplique = true;
+    final String libelle = e.lecteurs.firstWhere((l) => l.index == i).libelle;
+    debugPrint("[Cinéma] $_siteMemoire : lecteur retenu « $libelle »");
+    _choisirLecteur(i, manuel: false);
+    setState(() => _noteRetenu = "« $libelle » choisi d'office : il marchait la dernière fois.");
   }
 
   void _pageComplete({bool introuvable = false}) {
@@ -367,8 +408,18 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   }
 
   /// Bouton de lecteur du site [index] : le script appuie dessus.
-  void _choisirLecteur(int index) {
+  void _choisirLecteur(int index, {bool manuel = true}) {
     final EtatCinema? e = _etatCinema;
+    if (manuel && e != null) {
+      // choisi à la main = celui qui marche : retenu pour ce site
+      final String libelle =
+          e.lecteurs.firstWhere((l) => l.index == index, orElse: () => const LecteurSite(index: -1, libelle: '')).libelle;
+      if (libelle.isNotEmpty) {
+        _retenu = cleLecteur(libelle);
+        LecteursRetenus.retenir(_siteMemoire, libelle);
+      }
+      _noteRetenu = null;
+    }
     setState(() {
       _aide = false;
       if (e != null) {
@@ -387,8 +438,103 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     _js("window.__usCinema && window.__usCinema.choisir($index);");
   }
 
-  /// « Autre source » : retour à la feuille de lecture, restée dessous.
-  void _autreSource() => Navigator.of(context).pop();
+  /// « Autre source » : les sources de l'épisode par-dessus le lecteur ; à
+  /// défaut, retour à la feuille de lecture, restée dessous.
+  void _autreSource() {
+    final ouvrir = widget.ouvrirSource;
+    if (ouvrir == null || widget.sources.length < 2) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() => _aide = false);
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      // la feuille suit le thème sombre de l'écran, pas celui de l'appli
+      backgroundColor: darkMode.colorScheme.surfaceContainerLow,
+      builder: (_) => Theme(data: darkMode, child: Builder(builder: (feuille) {
+        final ColorScheme cs = Theme.of(feuille).colorScheme;
+        final TextTheme tt = Theme.of(feuille).textTheme;
+        final String? ep = widget.enTete?.episode;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text("Changer de source",
+                    style: tt.titleLarge?.copyWith(
+                        fontFamily: policeTitres, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 2),
+                Text(
+                    "${ep == null ? '' : '$ep · '}${widget.sources.length} sources · l'épisode ne change pas",
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                const SizedBox(height: 14),
+                Flexible(
+                  child: GridView.count(
+                    crossAxisCount: 2,
+                    shrinkWrap: true,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: 1.75,
+                    children: [
+                      for (var i = 0; i < widget.sources.length; i++)
+                        TuileSource(
+                          source: widget.sources[i],
+                          rang: (i + 1).toString().padLeft(2, '0'),
+                          accent: TuileSource.accent(feuille, i),
+                          choisie: i == widget.sourceEnCours,
+                          derniere: false,
+                          onTap: () {
+                            Navigator.of(feuille).pop();
+                            if (i != widget.sourceEnCours) _changerSource(i);
+                          },
+                          onLongPress: () {},
+                          onCopier: () {
+                            Clipboard.setData(ClipboardData(text: widget.sources[i].lien));
+                            Navigator.of(feuille).pop();
+                          },
+                          onNavigateur: () {
+                            Navigator.of(feuille).pop();
+                            ChromeSafariCustom()
+                                .open(url: WebUri(widget.sources[i].lien));
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      })),
+    );
+  }
+
+  /// Ouvre la source [index] à la place de celle en cours (même épisode).
+  Future<void> _changerSource(int index) async {
+    final ouvrir = widget.ouvrirSource;
+    if (ouvrir == null || _enchainement) return;
+    setState(() {
+      _enchainement = true;
+      _texteAttente = "Ouverture de ${widget.sources[index].site}…";
+    });
+    Route<void>? route;
+    try {
+      route = await ouvrir(index);
+    } catch (e) {
+      debugPrint("[Lecture] source impossible à ouvrir : $e");
+    }
+    if (!mounted) return;
+    if (route != null) {
+      Navigator.of(context).pushReplacement(route);
+    } else {
+      setState(() => _enchainement = false);
+      _signaler("Cette source n'a pas pu être ouverte.");
+    }
+  }
 
   /// ‹ (-1) ou › (+1) : la feuille de lecture cherche l'épisode voisin. Même
   /// source trouvée : cet écran est remplacé ; sinon il se ferme et la feuille,
@@ -396,7 +542,10 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   Future<void> _enchainer(int sens) async {
     final enchainer = widget.enchainer;
     if (enchainer == null || _enchainement) return;
-    setState(() => _enchainement = true);
+    setState(() {
+      _enchainement = true;
+      _texteAttente = "Recherche de l'épisode sur $_siteMemoire…";
+    });
     Route<void>? suivante;
     try {
       suivante = await enchainer(sens);
@@ -645,6 +794,14 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
           const SizedBox(height: 6),
           Text("Repris des boutons de la page : toucher un lecteur appuie sur le bouton du site.",
               style: note),
+          if (_noteRetenu != null) ...[
+            const SizedBox(height: 6),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.check_rounded, size: 16, color: cs.tertiary),
+              const SizedBox(width: 6),
+              Expanded(child: Text(_noteRetenu!, style: note)),
+            ]),
+          ],
           const SizedBox(height: 14),
         ],
         Row(children: [
@@ -847,8 +1004,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                 width: double.infinity,
                 color: cs.surfaceContainerHigh,
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                child: Text("Recherche de l'épisode sur ${widget.enTete?.site ?? nameSite}…",
-                    style: tt.bodyMedium),
+                child: Text(_texteAttente, style: tt.bodyMedium),
               ),
             if (_enchainement)
               const LinearProgressIndicator(minHeight: 2)

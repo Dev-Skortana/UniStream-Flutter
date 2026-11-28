@@ -68,4 +68,22 @@ void main() {
     expect(js, contains(r'"iframe":"iframe[title=\"a'));
     expect(js, contains("callHandler('cinema'"));
   });
+
+  group('lecteur retenu par site', () {
+    LecteurSite l(int i, String nom, {bool actif = false}) =>
+        LecteurSite(index: i, libelle: nom, actif: actif);
+
+    test('clé sans casse ni ponctuation', () {
+      expect(cleLecteur('LECTEUR  Moon'), cleLecteur('lecteur moon'));
+      expect(cleLecteur('Lecteur 2 · Sendvid (HS)'), 'lecteur2sendvidhs');
+    });
+
+    test('le retenu est choisi s\'il est dans la page et pas déjà actif', () {
+      final lecteurs = [l(0, 'LECTEUR myTV', actif: true), l(1, 'LECTEUR MOON')];
+      expect(lecteurARetenir(lecteurs, cleLecteur('Lecteur Moon')), 1);
+      expect(lecteurARetenir(lecteurs, cleLecteur('LECTEUR myTV')), isNull); // déjà actif
+      expect(lecteurARetenir(lecteurs, cleLecteur('Uqload')), isNull); // absent de la page
+      expect(lecteurARetenir(lecteurs, null), isNull);
+    });
+  });
 }
