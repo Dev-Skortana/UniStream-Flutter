@@ -121,8 +121,8 @@ class ScriptsCinema {
 (function(){
   var css = "html.us-attente, html.us-cinema { background:#000 !important; }"
     + "html.us-cinema body { overflow:hidden !important; }"
-    // le reste de la page s'efface, mais jamais une branche qui contient le lecteur
-    + "html.us-cinema body > *:not([data-us-lecteur]):not(:has([data-us-lecteur])) { visibility:hidden !important; }"
+    // le reste de la page s'efface (marqué par le script), jamais le lecteur ni ses parents
+    + "html.us-cinema [data-us-masque] { visibility:hidden !important; }"
     + "html.us-cinema [data-us-lecteur] { visibility:visible !important; position:fixed !important;"
     + " top:0 !important; left:0 !important; right:auto !important; bottom:auto !important;"
     + " width:100vw !important; height:100vh !important; max-width:none !important; max-height:none !important;"
@@ -194,11 +194,29 @@ class ScriptsCinema {
     return meilleur;
   }
 
+  // Efface tout sauf le chemin qui mène au lecteur : à chaque niveau, de
+  // lui jusqu'à <body>, ses voisins sont masqués (menus fixés, bannières,
+  // calques). Ses parents ne le sont jamais : un lecteur dans une page
+  // masquée reste figé.
+  function masquerAutour() {
+    var anciens = document.querySelectorAll('[data-us-masque]');
+    for (var i = 0; i < anciens.length; i++) anciens[i].removeAttribute('data-us-masque');
+    if (!lecteur) return;
+    for (var a = lecteur; a && a !== document.body && a !== html; a = a.parentElement) {
+      var p = a.parentElement;
+      if (!p) break;
+      for (var c = p.firstElementChild; c; c = c.nextElementSibling) {
+        if (c !== a && c.tagName !== 'SCRIPT' && c.tagName !== 'STYLE') c.setAttribute('data-us-masque', '1');
+      }
+    }
+  }
+
   // L'emplacement cède sa place au lecteur que le site y a chargé.
   function promouvoir(reel) {
     lecteur.removeAttribute('data-us-lecteur');
     lecteur = reel; chemin = 'heuristique';
     lecteur.setAttribute('data-us-lecteur', '1');
+    masquerAutour();
   }
 
   // Après la recherche, un emplacement reste surveillé SANS boucle : seul le
@@ -308,7 +326,7 @@ class ScriptsCinema {
       }
     }
     groupe = trouverBoutons();
-    if (lecteur) signaler();
+    if (lecteur) { masquerAutour(); signaler(); }
     if (Date.now() >= fin) arreter();
   }
 
