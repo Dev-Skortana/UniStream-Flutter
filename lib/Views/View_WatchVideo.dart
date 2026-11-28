@@ -131,6 +131,11 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   bool _enchainement = false;
   String _texteAttente = "";
 
+  /// Paysage : commandes de l'appli par-dessus le lecteur, masquées après
+  /// 3 s ; un toucher les ramène.
+  bool _commandes = true;
+  Timer? _minuteurCommandes;
+
   /// Lecteur retenu pour ce site (clé normalisée), choisi d'office une fois
   /// par écran ; [_noteRetenu] le signale sous les puces.
   String? _retenu;
@@ -280,6 +285,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     _webViewController = null;
     _minuteurErreurHttp?.cancel();
     _minuteurCinema?.cancel();
+    _minuteurCommandes?.cancel();
     // L'appli retrouve ses barres système et toutes ses orientations.
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
         overlays: SystemUiOverlay.values);
@@ -292,9 +298,19 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   void _suivreOrientation(bool paysage) {
     if (paysage == _paysage) return;
     _paysage = paysage;
+    if (paysage) WidgetsBinding.instance.addPostFrameCallback((_) => _montrerCommandes());
     SystemChrome.setEnabledSystemUIMode(
         paysage ? SystemUiMode.immersiveSticky : SystemUiMode.manual,
         overlays: paysage ? const [] : SystemUiOverlay.values);
+  }
+
+  void _montrerCommandes() {
+    if (!mounted || !_paysage) return;
+    if (!_commandes) setState(() => _commandes = true);
+    _minuteurCommandes?.cancel();
+    _minuteurCommandes = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _commandes = false);
+    });
   }
 
   void _entrerPleinEcran() {
@@ -900,6 +916,75 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     );
   }
 
+  /// Paysage (mode cinéma) : un bandeau en haut (retour, titre, ‹ ›) et un
+  /// en bas (lecteurs du site, autre source), par-dessus la vidéo.
+  Widget _commandesPaysage(ColorScheme cs, TextTheme tt) {
+    final List<LecteurSite> lecteurs = _etatCinema?.lecteurs ?? const [];
+    final EnTeteLecture? e = widget.enTete;
+    final bool fleches = widget.enchainer != null && e?.episode != null;
+    const Color fond = Color(0xB80F1015);
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Container(
+          color: fond,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Row(children: [
+            IconButton(
+              tooltip: "Retour",
+              icon: const Icon(Icons.arrow_back),
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+            Expanded(
+              child: Text(
+                e == null
+                    ? nameSite
+                    : "${e.titre}${e.episode == null ? '' : '  ·  ${e.episode}'}  ·  ${e.site}",
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            if (fleches) ...[
+              IconButton(
+                tooltip: "Épisode précédent",
+                icon: const Icon(Icons.skip_previous_rounded),
+                onPressed: widget.aPrecedent && !_enchainement ? () => _enchainer(-1) : null,
+              ),
+              IconButton(
+                tooltip: "Épisode suivant",
+                icon: const Icon(Icons.skip_next_rounded),
+                onPressed: widget.aSuivant && !_enchainement ? () => _enchainer(1) : null,
+              ),
+            ],
+          ]),
+        ),
+        Container(
+          color: fond,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              for (final l in lecteurs) ...[
+                ChoiceChip(
+                  label: Text(l.libelle),
+                  selected: l.actif,
+                  onSelected: (_) => _choisirLecteur(l.index),
+                ),
+                const SizedBox(width: 8),
+              ],
+              TextButton.icon(
+                onPressed: _autreSource,
+                icon: const Icon(Icons.swap_horiz_rounded),
+                label: const Text("Autre source"),
+              ),
+            ]),
+          ),
+        ),
+      ],
+    );
+  }
+
   /// Titre de la barre : « Frieren », puis « S1·É3 · JustStream [VF] ».
   Widget _titre(ColorScheme cs, TextTheme tt) {
     final EnTeteLecture? e = widget.enTete;
@@ -1046,11 +1131,27 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                   SizedBox(
                     width: double.infinity,
                     height: hauteur,
-                    child: Stack(children: [
-                      Positioned.fill(child: _webView()),
-                      if (_cinema && _etatCinema == null)
-                        Positioned.fill(child: _attenteLecteur(tt)),
-                    ]),
+                    // Listener : voit les touchers sans les prendre au lecteur
+                    child: Listener(
+                      behavior: HitTestBehavior.translucent,
+                      onPointerDown: (_) => _montrerCommandes(),
+                      child: Stack(children: [
+                        Positioned.fill(child: _webView()),
+                        if (_cinema && _etatCinema == null)
+                          Positioned.fill(child: _attenteLecteur(tt)),
+                        if (paysage && _cinema && _etatCinema?.trouve == true)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              ignoring: !_commandes,
+                              child: AnimatedOpacity(
+                                opacity: _commandes ? 1 : 0,
+                                duration: const Duration(milliseconds: 200),
+                                child: _commandesPaysage(cs, tt),
+                              ),
+                            ),
+                          ),
+                      ]),
+                    ),
                   ),
                   if (panneau) Expanded(child: _panneau(cs, tt)),
                 ]);

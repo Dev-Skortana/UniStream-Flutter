@@ -170,6 +170,28 @@ class ViewmodelLecture {
     }
   }
 
+  (int, int)? _precharge;
+
+  /// Demande au serveur, en arrière-plan, les liens de l'épisode suivant :
+  /// son cache (72 h) est prêt quand « À suivre » ou › est touché. Par le
+  /// serveur seulement (la recherche du téléphone, lourde, n'est pas lancée
+  /// d'avance), et une fois par épisode.
+  Future<void> prechargerSuivant() async {
+    final s = suivant;
+    if (s == null || !estSerie || !ApiUnistreamConfig.configuree) return;
+    if (_serveurJoignable != true || _precharge == s) return;
+    _precharge = s;
+    try {
+      final lien = await OeuvreLienManager().lienServeur(oeuvre.titre);
+      if (lien == null) return;
+      await ApiUnistream().liens(lien.idOeuvre,
+          saison: s.$1, episode: s.$2, cleReference: lien.cleFiche);
+      debugPrint("[Lecture] épisode suivant préchargé : S${s.$1}·É${s.$2}");
+    } catch (e) {
+      debugPrint("[Lecture] préchargement impossible : $e");
+    }
+  }
+
   /// Ignore la recherche en cours (la feuille se ferme).
   void annuler() => _generation++;
 

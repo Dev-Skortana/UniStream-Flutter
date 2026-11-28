@@ -126,6 +126,8 @@ class FeuilleLectureState extends State<FeuilleLecture> {
   Future<Route<void>?> _routePour(int index) async {
     final (lien, requete) = await _vm.preparer(index);
     if (!mounted) return null;
+    // pendant la lecture, le serveur prépare déjà l'épisode suivant
+    unawaited(_vm.prechargerSuivant());
     final source = _vm.sources.value[index];
     final ep = _vm.episode.value;
     return _routeLecture(ViewWatchvideo(
