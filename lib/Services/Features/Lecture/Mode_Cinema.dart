@@ -148,7 +148,7 @@ class ScriptsCinema {
   var MOTS = /lecteur|serveur|server|player|uqload|vidoza|voe|dood|streamtape|filemoon|vidmoly|sibnet|sendvid|myvi|mixdrop|netu|upstream|lulu|smooth|veev|vidguard|streamwish|vudeo|fembed|hydrax|moon|\\bvk\\b|ok\\.ru/i;
   var html = document.documentElement;
   var debut = Date.now(), fin = debut + DUREE;
-  var lecteur = null, chemin = null, groupe = [], dernier = '', actif = false, minuteur = null, observateur = null;
+  var lecteur = null, chemin = null, groupe = [], dernier = '', actif = false, minuteur = null, observateur = null, veille = null;
 
   function envoyer(o) {
     try { window.flutter_inappwebview.callHandler('$canal', JSON.stringify(o)); } catch (e) {}
@@ -158,9 +158,10 @@ class ScriptsCinema {
   function affiche(el) { var s = getComputedStyle(el); return s.display !== 'none'; }
 
   // Un vrai lecteur : la plus grande iframe ou <video> au format vidéo
-  // (1,3 à 2,6 de large pour 1 de haut : une pub 300×250 ne passe pas).
-  function lecteurReel() {
-    var meilleur = null, aire = 0, c = document.querySelectorAll('iframe, video');
+  // (1,3 à 2,6 de large pour 1 de haut : une pub 300×250 ne passe pas),
+  // dans toute la page ou dans [racine].
+  function lecteurReel(racine) {
+    var meilleur = null, aire = 0, c = (racine || document).querySelectorAll('iframe, video');
     for (var i = 0; i < c.length; i++) {
       var t = taille(c[i]);
       if (t.l < 200 || t.h < 110 || !affiche(c[i])) continue;
@@ -192,6 +193,33 @@ class ScriptsCinema {
     c.forEach(function (el) { var t = taille(el); if (t.l * t.h > aire) { aire = t.l * t.h; meilleur = el; } });
     return meilleur;
   }
+
+  // L'emplacement cède sa place au lecteur que le site y a chargé.
+  function promouvoir(reel) {
+    lecteur.removeAttribute('data-us-lecteur');
+    lecteur = reel; chemin = 'heuristique';
+    lecteur.setAttribute('data-us-lecteur', '1');
+  }
+
+  // Après la recherche, un emplacement reste surveillé SANS boucle : seul le
+  // bloc qui le contient est observé, et seulement quand il change (clic sur
+  // play). Toutes les WebView de l'appli partagent un même processus : une
+  // page qui tourne en boucle ralentit aussi la collecte des liens.
+  function surveillerEmplacement() {
+    if (veille || !lecteur || chemin !== 'emplacement' || !window.MutationObserver) return;
+    var zone = lecteur.parentElement || lecteur;
+    veille = new MutationObserver(function () {
+      if (!document.contains(lecteur)) {
+        // le site a remplacé l'emplacement : courte nouvelle recherche
+        finVeille(); lecteur = null; chercher(4000); return;
+      }
+      var reel = lecteurReel(zone);
+      if (reel && reel !== lecteur) { finVeille(); promouvoir(reel); signaler(); }
+    });
+    veille.observe(zone, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+    setTimeout(finVeille, 600000);
+  }
+  function finVeille() { if (veille) { veille.disconnect(); veille = null; } }
 
   function trouverLecteur() {
     if (CONF.iframe) {
@@ -268,11 +296,7 @@ class ScriptsCinema {
     // play), c'est ce lecteur qui passe en grand.
     if (lecteur && chemin === 'emplacement') {
       var reel = lecteurReel();
-      if (reel && reel !== lecteur) {
-        lecteur.removeAttribute('data-us-lecteur');
-        lecteur = reel; chemin = 'heuristique';
-        lecteur.setAttribute('data-us-lecteur', '1');
-      }
+      if (reel && reel !== lecteur) promouvoir(reel);
     }
     if (!lecteur) {
       var r = trouverLecteur();
@@ -285,8 +309,7 @@ class ScriptsCinema {
     }
     groupe = trouverBoutons();
     if (lecteur) signaler();
-    // un emplacement reste surveillé (10 min au plus) : le clic peut tarder
-    if (Date.now() >= fin && (chemin !== 'emplacement' || Date.now() >= fin + 600000)) arreter();
+    if (Date.now() >= fin) arreter();
   }
 
   function arreter() {
@@ -297,6 +320,8 @@ class ScriptsCinema {
       html.classList.remove('us-attente');
       envoyer({ trouve: false, ms: Date.now() - debut });
     }
+    // le clic sur play peut tarder : veille légère sur l'emplacement
+    if (actif) surveillerEmplacement();
   }
 
   function chercher(duree) {
@@ -333,6 +358,7 @@ class ScriptsCinema {
     },
     pageComplete: function () {
       actif = false;
+      finVeille();
       arreter();
       html.classList.remove('us-cinema', 'us-attente');
       window.__usModeCinema = false;
