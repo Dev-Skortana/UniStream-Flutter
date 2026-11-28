@@ -573,8 +573,9 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                   URLRequest(url: WebUri(widget.UrlSiteVideo))),
       );
 
-  /// Pendant la recherche du lecteur, la page est masquée (pas d'éclair du
-  /// site complet) : fond noir et message.
+  /// Pendant la recherche du lecteur, cet écran couvre la WebView (pas
+  /// d'éclair du site complet). La page, elle, reste visible pour le moteur :
+  /// un lecteur chargé dans une page masquée en CSS reste figé.
   Widget _attenteLecteur(TextTheme tt) => ColoredBox(
         color: Colors.black,
         child: Center(

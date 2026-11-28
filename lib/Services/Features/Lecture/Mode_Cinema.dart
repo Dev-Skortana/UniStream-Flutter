@@ -110,13 +110,19 @@ class ScriptsCinema {
   /// Nom du canal JavaScript → Flutter.
   static const canal = 'cinema';
 
-  /// Injecté au tout début de chaque page : masque la page (fond noir)
-  /// pendant la recherche du lecteur, pour éviter l'éclair du site complet.
+  /// Injecté au tout début de chaque page : prépare les règles du mode cinéma.
+  ///
+  /// La page n'est JAMAIS masquée en CSS pendant la recherche : un lecteur
+  /// qui démarre dans une page en `visibility: hidden` est mis au ralenti par
+  /// le moteur et reste figé, même une fois révélé (constaté sur VoirAnime et
+  /// VoirDrama). L'éclair du site complet est évité par l'écran d'attente de
+  /// l'appli, posé PAR-DESSUS la WebView.
   static String debut({required bool cinema}) => '''
 (function(){
   var css = "html.us-attente, html.us-cinema { background:#000 !important; }"
-    + "html.us-attente body { visibility:hidden !important; }"
-    + "html.us-cinema body { visibility:hidden !important; overflow:hidden !important; }"
+    + "html.us-cinema body { overflow:hidden !important; }"
+    // le reste de la page s'efface, mais jamais une branche qui contient le lecteur
+    + "html.us-cinema body > *:not([data-us-lecteur]):not(:has([data-us-lecteur])) { visibility:hidden !important; }"
     + "html.us-cinema [data-us-lecteur] { visibility:visible !important; position:fixed !important;"
     + " top:0 !important; left:0 !important; right:auto !important; bottom:auto !important;"
     + " width:100vw !important; height:100vh !important; max-width:none !important; max-height:none !important;"
