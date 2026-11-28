@@ -1,3 +1,5 @@
+import 'package:unistream/Services/Features/Lecture/Mode_Cinema.dart';
+
 /// D'où viennent les sources affichées.
 enum ProvenanceSources { serveur, telephone }
 
@@ -19,12 +21,17 @@ class SourceLecture {
   /// d'extension et l'index du serveur garde parfois l'ancienne.
   final List<String> secours;
 
+  /// Sélecteurs du lecteur et de ses boutons pour ce site, fournis par le
+  /// serveur (mode cinéma) ; sinon l'heuristique de l'écran de lecture.
+  final SelecteursLecture selecteurs;
+
   const SourceLecture(
       {required this.site,
       required this.lien,
       this.requete,
       this.langues = const [],
-      this.secours = const []});
+      this.secours = const [],
+      this.selecteurs = SelecteursLecture.aucun});
 
   /// « JustStream » pour « JustStream · VF » (la langue est affichée à part).
   String get nomSite => site.split(' · ').first;
@@ -130,12 +137,17 @@ class NavigationLecture {
             lien: a.lien,
             requete: a.requete,
             langues: a.langues,
-            secours: [...a.secours, page]);
+            secours: [...a.secours, page],
+            selecteurs: a.selecteurs);
         continue;
       }
       parCle[cle] = sources.length;
       sources.add(SourceLecture(
-          site: libelle, lien: page, requete: requeteLecture, langues: langues));
+          site: libelle,
+          lien: page,
+          requete: requeteLecture,
+          langues: langues,
+          selecteurs: SelecteursLecture.depuisJson(s['lecture'])));
     }
     // un site qui a un lien pour une langue n'est pas « absent » (l'autre langue a pu l'être)
     final vusSansLien = <String>{};

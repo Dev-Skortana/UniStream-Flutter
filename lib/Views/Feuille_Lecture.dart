@@ -130,6 +130,7 @@ class FeuilleLectureState extends State<FeuilleLecture> {
     return _routeLecture(ViewWatchvideo(
       UrlSiteVideo: lien,
       liensSecours: source.secours,
+      selecteurs: source.selecteurs,
       RequestEpisode: requete,
       episode_into_caracteres: ep == null ? '' : '${ep.$2}',
       enTete: EnTeteLecture(

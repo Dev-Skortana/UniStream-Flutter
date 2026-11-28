@@ -1,0 +1,303 @@
+import 'dart:convert';
+
+/// Mode cinéma de l'écran de lecture : la page du site est masquée, seul son
+/// lecteur vidéo (iframe ou <video>) reste, en grand. Les boutons du site qui
+/// changent de lecteur (« Lecteur 1 », « Uqload »…) sont repris dans l'appli.
+///
+/// Chaîne de décision : sélecteurs fournis par le serveur → heuristique
+/// (le plus grand lecteur, les boutons qui ressemblent à des lecteurs) →
+/// page complète. Les traces [Cinéma] disent quel chemin a servi.
+
+/// Sélecteurs CSS propres à un site, fournis par le serveur (facultatifs).
+class SelecteursLecture {
+  /// Le lecteur vidéo (« iframe#player »).
+  final String? lecteur;
+
+  /// Les boutons qui changent de lecteur (« .server-list li »).
+  final String? boutons;
+
+  const SelecteursLecture({this.lecteur, this.boutons});
+
+  static const aucun = SelecteursLecture();
+
+  /// Champ `lecture` d'une source du serveur : `{"iframe": "…", "boutons": "…"}`.
+  factory SelecteursLecture.depuisJson(Object? j) {
+    if (j is! Map) return aucun;
+    String? texte(Object? v) {
+      final t = '${v ?? ''}'.trim();
+      return t.isEmpty ? null : t;
+    }
+
+    return SelecteursLecture(lecteur: texte(j['iframe']), boutons: texte(j['boutons']));
+  }
+
+  Map<String, String?> versJson() => {'iframe': lecteur, 'boutons': boutons};
+}
+
+/// Un bouton de lecteur trouvé sur la page.
+class LecteurSite {
+  final int index;
+  final String libelle;
+  final bool actif;
+  const LecteurSite({required this.index, required this.libelle, this.actif = false});
+}
+
+/// Ce que le script renvoie à l'appli après sa recherche.
+class EtatCinema {
+  final bool trouve;
+
+  /// « serveur » ou « heuristique » (null si rien trouvé).
+  final String? chemin;
+  final int largeur;
+  final int hauteur;
+  final List<LecteurSite> lecteurs;
+
+  /// Temps depuis le début de la recherche.
+  final int millisecondes;
+
+  const EtatCinema(
+      {required this.trouve,
+      this.chemin,
+      this.largeur = 0,
+      this.hauteur = 0,
+      this.lecteurs = const [],
+      this.millisecondes = 0});
+
+  /// Message du script (texte JSON) ; un message illisible vaut « rien trouvé ».
+  factory EtatCinema.depuisMessage(Object? message) {
+    try {
+      final Object? j = message is String ? jsonDecode(message) : message;
+      if (j is! Map) return const EtatCinema(trouve: false);
+      int entier(Object? v) => v is num ? v.round() : int.tryParse('$v') ?? 0;
+      final lecteurs = <LecteurSite>[
+        for (final l in (j['lecteurs'] as List? ?? const []))
+          if (l is Map && '${l['libelle'] ?? ''}'.trim().isNotEmpty)
+            LecteurSite(
+                index: entier(l['index']),
+                libelle: '${l['libelle']}'.trim(),
+                actif: l['actif'] == true),
+      ];
+      return EtatCinema(
+        trouve: j['trouve'] == true,
+        chemin: j['chemin'] as String?,
+        largeur: entier(j['largeur']),
+        hauteur: entier(j['hauteur']),
+        lecteurs: lecteurs,
+        millisecondes: entier(j['ms']),
+      );
+    } catch (_) {
+      return const EtatCinema(trouve: false);
+    }
+  }
+
+  /// « heuristique · lecteur 640×360 · 4 lecteurs · 2,1 s »
+  String get resume {
+    final s = (millisecondes / 1000).toStringAsFixed(1).replaceAll('.', ',');
+    if (!trouve) return 'rien trouvé · $s s';
+    return '$chemin · lecteur $largeur×$hauteur · ${lecteurs.length} lecteurs · $s s';
+  }
+}
+
+/// Lecteur à essayer quand celui en cours ne démarre pas : le suivant de la
+/// liste (en boucle), ou null s'il n'y en a pas d'autre.
+int? lecteurSuivant(List<LecteurSite> lecteurs) {
+  if (lecteurs.length < 2) return null;
+  final i = lecteurs.indexWhere((l) => l.actif);
+  return lecteurs[(i + 1) % lecteurs.length].index;
+}
+
+class ScriptsCinema {
+  /// Nom du canal JavaScript → Flutter.
+  static const canal = 'cinema';
+
+  /// Injecté au tout début de chaque page : masque la page (fond noir)
+  /// pendant la recherche du lecteur, pour éviter l'éclair du site complet.
+  static String debut({required bool cinema}) => '''
+(function(){
+  var css = "html.us-attente, html.us-cinema { background:#000 !important; }"
+    + "html.us-attente body { visibility:hidden !important; }"
+    + "html.us-cinema body { visibility:hidden !important; overflow:hidden !important; }"
+    + "html.us-cinema [data-us-lecteur] { visibility:visible !important; position:fixed !important;"
+    + " top:0 !important; left:0 !important; right:auto !important; bottom:auto !important;"
+    + " width:100vw !important; height:100vh !important; max-width:none !important; max-height:none !important;"
+    + " margin:0 !important; border:0 !important; transform:none !important;"
+    + " z-index:2147483647 !important; background:#000 !important; }";
+  var style = document.createElement('style');
+  style.id = 'us-cinema-style';
+  style.textContent = css;
+  (document.head || document.documentElement).appendChild(style);
+  window.__usModeCinema = ${cinema ? 'true' : 'false'};
+  if (window.__usModeCinema) document.documentElement.classList.add('us-attente');
+})();
+''';
+
+  /// Injecté à la fin du chargement du HTML : cherche le lecteur et ses
+  /// boutons pendant quelques secondes (beaucoup de sites les ajoutent en
+  /// JavaScript), applique le mode cinéma et prévient l'appli.
+  static String fin(SelecteursLecture selecteurs) => '''
+(function(){
+  if (window.__usCinema) return;
+  var CONF = ${jsonEncode(selecteurs.versJson())};
+  var DUREE = 6000;
+  var MOTS = /lecteur|serveur|server|player|uqload|vidoza|voe|dood|streamtape|filemoon|vidmoly|sibnet|sendvid|myvi|mixdrop|netu|upstream|lulu|smooth|veev|vidguard|streamwish|vudeo|fembed|hydrax|moon|\\bvk\\b|ok\\.ru/i;
+  var html = document.documentElement;
+  var debut = Date.now(), fin = debut + DUREE;
+  var lecteur = null, chemin = null, groupe = [], dernier = '', actif = false, minuteur = null, observateur = null;
+
+  function envoyer(o) {
+    try { window.flutter_inappwebview.callHandler('$canal', JSON.stringify(o)); } catch (e) {}
+  }
+  function texte(el) { return (el.textContent || '').replace(/\\s+/g, ' ').trim(); }
+  function taille(el) { var r = el.getBoundingClientRect(); return { l: Math.round(r.width), h: Math.round(r.height) }; }
+  function affiche(el) { var s = getComputedStyle(el); return s.display !== 'none'; }
+
+  function trouverLecteur() {
+    if (CONF.iframe) {
+      try { var e = document.querySelector(CONF.iframe); if (e) return { el: e, chemin: 'serveur' }; } catch (x) {}
+    }
+    var meilleur = null, aire = 0, c = document.querySelectorAll('iframe, video');
+    for (var i = 0; i < c.length; i++) {
+      var t = taille(c[i]);
+      if (t.l < 200 || t.h < 110 || !affiche(c[i])) continue;
+      if (t.l * t.h > aire) { aire = t.l * t.h; meilleur = c[i]; }
+    }
+    return meilleur ? { el: meilleur, chemin: 'heuristique' } : null;
+  }
+
+  function estActif(el) {
+    var sel = '.active,.selected,.current,.on,[aria-selected="true"],[aria-pressed="true"]';
+    return !!(el.matches(sel) || (el.parentElement && el.parentElement.matches(sel)));
+  }
+
+  // Boutons du serveur, sinon la plus grande famille de boutons qui
+  // ressemblent à des lecteurs, sinon un <select> de lecteurs.
+  function trouverBoutons() {
+    if (CONF.boutons) {
+      try {
+        var b = document.querySelectorAll(CONF.boutons), l = [];
+        for (var i = 0; i < b.length; i++) if (texte(b[i])) l.push({ el: b[i] });
+        if (l.length) return l;
+      } catch (x) {}
+    }
+    var sels = document.querySelectorAll('select');
+    for (var s = 0; s < sels.length; s++) {
+      var opts = [], o = sels[s].options;
+      for (var k = 0; k < o.length; k++) if (MOTS.test(o[k].text) && o[k].text.length <= 40) opts.push({ select: sels[s], option: o[k] });
+      if (opts.length >= 2) return opts;
+    }
+    var cand = [], tous = document.querySelectorAll('a, button, li, span, div, label');
+    for (var j = 0; j < tous.length && cand.length < 300; j++) {
+      var el = tous[j], t = texte(el);
+      if (!t || t.length > 30 || !MOTS.test(t) || !affiche(el)) continue;
+      cand.push(el);
+    }
+    // le plus « bas » seulement : pas un conteneur qui contient un autre candidat
+    cand = cand.filter(function (el) { return !cand.some(function (o) { return o !== el && el.contains(o); }); });
+    for (var niveau = 1; niveau <= 3; niveau++) {
+      var familles = new Map();
+      cand.forEach(function (el) {
+        var a = el; for (var n = 0; n < niveau && a; n++) a = a.parentElement;
+        if (!a) return;
+        if (!familles.has(a)) familles.set(a, []);
+        familles.get(a).push(el);
+      });
+      var mieux = [];
+      familles.forEach(function (l) { if (l.length > mieux.length) mieux = l; });
+      if (mieux.length >= 2) return mieux.slice(0, 12).map(function (el) { return { el: el }; });
+    }
+    return [];
+  }
+
+  function signaler() {
+    var t = lecteur ? taille(lecteur) : { l: 0, h: 0 };
+    var liste = groupe.map(function (g, i) {
+      var libelle = g.option ? g.option.text : texte(g.el);
+      var a = g.option ? g.select.selectedIndex === g.option.index : estActif(g.el);
+      return { index: i, libelle: libelle.trim(), actif: a };
+    });
+    var etat = JSON.stringify({ trouve: !!lecteur, chemin: chemin, largeur: t.l, hauteur: t.h, lecteurs: liste });
+    if (etat === dernier) return;
+    dernier = etat;
+    var o = JSON.parse(etat); o.ms = Date.now() - debut;
+    envoyer(o);
+  }
+
+  function verifier() {
+    if (!actif) return;
+    if (lecteur && !document.contains(lecteur)) lecteur = null; // remplacé par le site
+    if (!lecteur) {
+      var r = trouverLecteur();
+      if (r) {
+        lecteur = r.el; chemin = r.chemin;
+        lecteur.setAttribute('data-us-lecteur', '1');
+        html.classList.add('us-cinema');
+        html.classList.remove('us-attente');
+      }
+    }
+    groupe = trouverBoutons();
+    if (lecteur) signaler();
+    if (Date.now() >= fin) arreter();
+  }
+
+  function arreter() {
+    if (observateur) { observateur.disconnect(); observateur = null; }
+    if (minuteur) { clearInterval(minuteur); minuteur = null; }
+    if (!lecteur && actif) {
+      // rien trouvé : la page s'affiche en entier
+      html.classList.remove('us-attente');
+      envoyer({ trouve: false, ms: Date.now() - debut });
+    }
+  }
+
+  function chercher(duree) {
+    actif = true;
+    fin = Date.now() + (duree || DUREE);
+    if (!minuteur) minuteur = setInterval(verifier, 500);
+    if (!observateur && window.MutationObserver) {
+      var attente = null;
+      observateur = new MutationObserver(function () {
+        if (attente) return;
+        attente = setTimeout(function () { attente = null; verifier(); }, 250);
+      });
+      observateur.observe(document.documentElement, { childList: true, subtree: true });
+    }
+    verifier();
+  }
+
+  window.__usCinema = {
+    // Appui sur le bouton [i] du site, puis nouvelle recherche : le site
+    // remplace souvent l'iframe du lecteur.
+    choisir: function (i) {
+      var g = groupe[i];
+      if (!g) return false;
+      if (g.option) {
+        g.select.selectedIndex = g.option.index;
+        g.select.dispatchEvent(new Event('input', { bubbles: true }));
+        g.select.dispatchEvent(new Event('change', { bubbles: true }));
+      } else {
+        g.el.click();
+      }
+      dernier = '';
+      chercher(4000);
+      return true;
+    },
+    pageComplete: function () {
+      actif = false;
+      arreter();
+      html.classList.remove('us-cinema', 'us-attente');
+      window.__usModeCinema = false;
+    },
+    cinema: function () {
+      window.__usModeCinema = true;
+      dernier = '';
+      if (lecteur && document.contains(lecteur)) { actif = true; html.classList.add('us-cinema'); signaler(); return; }
+      lecteur = null;
+      html.classList.add('us-attente');
+      chercher(DUREE);
+    }
+  };
+
+  if (window.__usModeCinema) chercher(DUREE);
+})();
+''';
+}
