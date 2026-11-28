@@ -102,21 +102,60 @@ class FeuilleLectureState extends State<FeuilleLecture> {
 
   Future<void> _regarder(int index) async {
     try {
-      final (lien, requete) = await _vm.preparer(index);
-      final secours = _vm.sources.value[index].secours;
-      if (!mounted) return;
-      final ep = _vm.episode.value;
+      final route = await _routePour(index);
+      if (route == null || !mounted) return;
       // La feuille reste ouverte dessous : au retour, ‹ › enchaîne l'épisode.
-      await Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => ViewWatchvideo(
-                UrlSiteVideo: lien,
-                liensSecours: secours,
-                RequestEpisode: requete,
-                episode_into_caracteres: ep == null ? '' : '${ep.$2}',
-              )));
+      await Navigator.of(context).push(route);
     } catch (e) {
       if (mounted) _afficher('Lecture impossible : $e');
     }
+  }
+
+  /// L'écran de lecture arrive en fondu, pas en glissant comme une page.
+  static Route<void> _routeLecture(Widget ecran) => PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 250),
+        reverseTransitionDuration: const Duration(milliseconds: 200),
+        pageBuilder: (_, __, ___) => ecran,
+        transitionsBuilder: (_, animation, __, child) =>
+            FadeTransition(opacity: animation, child: child),
+      );
+
+  /// Prépare la source [index] (historique compris) et construit l'écran de
+  /// lecture ; null si la feuille a été fermée entre-temps.
+  Future<Route<void>?> _routePour(int index) async {
+    final (lien, requete) = await _vm.preparer(index);
+    if (!mounted) return null;
+    final source = _vm.sources.value[index];
+    final ep = _vm.episode.value;
+    return _routeLecture(ViewWatchvideo(
+      UrlSiteVideo: lien,
+      liensSecours: source.secours,
+      RequestEpisode: requete,
+      episode_into_caracteres: ep == null ? '' : '${ep.$2}',
+      enTete: EnTeteLecture(
+          titre: widget.oeuvre.titre,
+          episode: EnTeteLecture.etiquette(ep),
+          site: source.nomSite,
+          langues: source.langues),
+      aPrecedent: _vm.precedent != null,
+      aSuivant: _vm.suivant != null,
+      enchainer: (sens) => _enchainer(sens, source.site),
+    ));
+  }
+
+  /// ‹ › sur l'écran de lecture : cherche l'épisode voisin et renvoie l'écran
+  /// qui le lit sur la même source (même site, même langue si possible).
+  /// null : ce site n'a pas l'épisode ou la recherche a échoué ; l'écran de
+  /// lecture se ferme et la feuille, dessous, montre les sources de l'épisode.
+  Future<Route<void>?> _enchainer(int sens, String sourceEnCours) async {
+    final voisin = sens < 0 ? _vm.precedent : _vm.suivant;
+    if (voisin == null || !mounted) return null;
+    await _vm.allerA(voisin);
+    if (!mounted || _vm.etat.value != EtatRecherche.resultats) return null;
+    final i = NavigationLecture.indexMemeSource(_vm.sources.value, sourceEnCours);
+    if (i < 0) return null;
+    _vm.choisirSource(i);
+    return _routePour(i);
   }
 
   Future<void> _copier(SourceLecture source) async {

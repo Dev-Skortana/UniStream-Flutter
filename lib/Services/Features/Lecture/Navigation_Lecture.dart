@@ -36,6 +36,25 @@ class SourceLecture {
   }
 }
 
+/// Ce que la barre de l'écran de lecture affiche : l'œuvre, l'épisode et la
+/// source (site et langue), à la place du nom de domaine.
+class EnTeteLecture {
+  final String titre;
+
+  /// « S1·É3 » ; null pour un film.
+  final String? episode;
+
+  /// « JustStream » (sans la langue, affichée à part).
+  final String site;
+  final List<String> langues;
+
+  const EnTeteLecture(
+      {required this.titre, this.episode, required this.site, this.langues = const []});
+
+  /// « S1·É3 » pour (1, 3) ; null pour un film.
+  static String? etiquette((int, int)? ep) => ep == null ? null : 'S${ep.$1}·É${ep.$2}';
+}
+
 /// Un site interrogé par le serveur qui n'a pas de lien à proposer.
 class SiteSansLien {
   final String site;
@@ -141,6 +160,12 @@ class NavigationLecture {
     final base = d.split(' · ').first;
     return sources.indexWhere((s) => s.nomSite.toLowerCase() == base);
   }
+
+  /// Pour enchaîner un épisode depuis l'écran de lecture : la source de même
+  /// site et même langue que [enCours] (« JustStream · VF »), sinon le même
+  /// site dans une autre langue, sinon -1 (le site n'a pas cet épisode).
+  static int indexMemeSource(List<SourceLecture> sources, String enCours) =>
+      indexDerniere(sources, enCours);
 
   /// Index de la source à présélectionner : la dernière utilisée si elle
   /// fait partie des résultats, sinon la première.

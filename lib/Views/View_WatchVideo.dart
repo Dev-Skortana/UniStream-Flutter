@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:unistream/Services/Features/Chrome_Safari/Chrome_Safari_Custom.dart';
-import 'package:unistream/Views/Templates/Bouton_Theme.dart';
+import 'package:unistream/Services/Features/Lecture/Navigation_Lecture.dart';
+import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 class ViewWatchvideo extends StatefulWidget {
@@ -15,12 +17,27 @@ class ViewWatchvideo extends StatefulWidget {
   /// répond pas (domaine mort ou injoignable depuis le téléphone).
   final List<String> liensSecours;
 
+  /// Œuvre, épisode, site et langue affichés dans la barre. null : la barre
+  /// affiche le nom de domaine, comme avant.
+  final EnTeteLecture? enTete;
+
+  /// ‹ › : renvoie l'écran qui lit l'épisode voisin (-1 / +1) sur la même
+  /// source, ou null (l'écran se ferme et la feuille de lecture prend le
+  /// relais). null : pas de ‹ ›.
+  final Future<Route<void>?> Function(int sens)? enchainer;
+  final bool aPrecedent;
+  final bool aSuivant;
+
   const ViewWatchvideo(
       {super.key,
       required this.UrlSiteVideo,
       this.liensSecours = const [],
       this.RequestEpisode = "",
-      this.episode_into_caracteres = ""});
+      this.episode_into_caracteres = "",
+      this.enTete,
+      this.enchainer,
+      this.aPrecedent = false,
+      this.aSuivant = false});
 
   @override
   State<ViewWatchvideo> createState() => _ViewWatchvideoState();
@@ -82,6 +99,19 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// La sélection de l'épisode ne se fait qu'une fois : onLoadStop est
   /// rappelé à chaque navigation (y compris celle que provoque la sélection).
   bool _episodeSelectionne = false;
+
+  /// Téléphone en paysage : la barre et les barres système s'effacent.
+  bool _paysage = false;
+
+  /// Le lecteur vidéo est en plein écran (bouton du lecteur) : forcé en
+  /// paysage, et Retour en sort au lieu de quitter l'écran.
+  bool _pleinEcran = false;
+
+  /// Recherche de l'épisode voisin en cours (‹ ›).
+  bool _enchainement = false;
+
+  /// Chargement de la page, de 0 à 1.
+  double _progression = 0;
 
   /// Régies publicitaires bloquées (mêmes motifs que Browser_Automation.dart).
   static final List<ContentBlocker> _bloqueursPub = [
@@ -188,7 +218,53 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     // une deuxième fois provoquait « used after being disposed ».
     _webViewController = null;
     _minuteurErreurHttp?.cancel();
+    // L'appli retrouve ses barres système et toutes ses orientations.
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
+        overlays: SystemUiOverlay.values);
+    SystemChrome.setPreferredOrientations(const []);
     super.dispose();
+  }
+
+  /// Paysage : barres système masquées (elles reviennent d'un glissement
+  /// depuis le bord). Portrait : elles réapparaissent.
+  void _suivreOrientation(bool paysage) {
+    if (paysage == _paysage) return;
+    _paysage = paysage;
+    SystemChrome.setEnabledSystemUIMode(
+        paysage ? SystemUiMode.immersiveSticky : SystemUiMode.manual,
+        overlays: paysage ? const [] : SystemUiOverlay.values);
+  }
+
+  void _entrerPleinEcran() {
+    _pleinEcran = true;
+    SystemChrome.setPreferredOrientations(
+        const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+  }
+
+  void _sortirPleinEcran() {
+    _pleinEcran = false;
+    SystemChrome.setPreferredOrientations(const []);
+  }
+
+  /// ‹ (-1) ou › (+1) : la feuille de lecture cherche l'épisode voisin. Même
+  /// source trouvée : cet écran est remplacé ; sinon il se ferme et la feuille,
+  /// dessous, propose les sources du nouvel épisode.
+  Future<void> _enchainer(int sens) async {
+    final enchainer = widget.enchainer;
+    if (enchainer == null || _enchainement) return;
+    setState(() => _enchainement = true);
+    Route<void>? suivante;
+    try {
+      suivante = await enchainer(sens);
+    } catch (e) {
+      debugPrint("[Lecture] épisode voisin impossible : $e");
+    }
+    if (!mounted) return; // écran quitté pendant la recherche
+    if (suivante != null) {
+      Navigator.of(context).pushReplacement(suivante);
+    } else {
+      Navigator.of(context).pop();
+    }
   }
 
   bool _estSurLeSite(Uri? url) {
@@ -229,6 +305,16 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// et on ne quitte l'écran que lorsqu'il est vide.
   Future<void> _gererRetour() async {
     final InAppWebViewController? controller = _webViewController;
+    if (_pleinEcran && controller != null) {
+      // Retour sort du plein écran du lecteur, sans quitter l'écran.
+      try {
+        await controller.evaluateJavascript(
+            source: "document.fullscreenElement && document.exitFullscreen();");
+      } catch (e) {
+        debugPrint("[Lecture] sortie du plein écran impossible : $e");
+      }
+      return;
+    }
     if (controller != null && await controller.canGoBack()) {
       await controller.goBack();
       return;
@@ -282,28 +368,112 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     }
   }
 
+  /// Titre de la barre : « Frieren », puis « S1·É3 · JustStream [VF] ».
+  Widget _titre(ColorScheme cs, TextTheme tt) {
+    final EnTeteLecture? e = widget.enTete;
+    if (e == null) return Text("Visionnage sur $nameSite");
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(e.titre,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 2),
+        Wrap(
+          spacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (e.episode != null)
+              Text(e.episode!,
+                  style: tt.labelMedium?.copyWith(
+                      fontFamily: policeTitres,
+                      fontWeight: FontWeight.w800,
+                      color: cs.primary)),
+            Text(e.site,
+                style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+            if (e.langues.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                    border: Border.all(color: cs.outline),
+                    borderRadius: BorderRadius.circular(6)),
+                child: Text(e.langues.join('/'),
+                    style: tt.labelSmall?.copyWith(fontWeight: FontWeight.w700)),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return PopScope(
+    final bool paysage =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    _suivreOrientation(paysage);
+    final bool fleches = widget.enchainer != null && widget.enTete?.episode != null;
+
+    // Écran de lecture toujours sombre, quel que soit le thème de l'appli :
+    // la convention des lecteurs vidéo.
+    return Theme(
+      data: darkMode,
+      child: Builder(builder: (context) {
+        final ColorScheme cs = Theme.of(context).colorScheme;
+        final TextTheme tt = Theme.of(context).textTheme;
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.light,
+          child: PopScope(
       canPop: false, // le bouton Retour est géré par _gererRetour
       onPopInvokedWithResult: (bool didPop, Object? result) {
         if (!didPop) _gererRetour();
       },
       child: Scaffold(
-          appBar: AppBar(
-            title: Text("Visionnage sur $nameSite"),
-            centerTitle: true,
-            actions: [
-              IconButton(
-                tooltip: "Ouvrir dans le navigateur",
-                icon: const Icon(Icons.open_in_browser),
-                onPressed: _ouvrirDansLeNavigateur,
-              ),
-              const BoutonTheme(),
-            ],
-          ),
+          appBar: paysage
+              ? null
+              : AppBar(
+                  titleSpacing: 0,
+                  title: _titre(cs, tt),
+                  actions: [
+                    if (fleches) ...[
+                      IconButton(
+                        tooltip: "Épisode précédent",
+                        icon: const Icon(Icons.skip_previous_rounded),
+                        onPressed: widget.aPrecedent && !_enchainement
+                            ? () => _enchainer(-1)
+                            : null,
+                      ),
+                      IconButton(
+                        tooltip: "Épisode suivant",
+                        icon: const Icon(Icons.skip_next_rounded),
+                        onPressed: widget.aSuivant && !_enchainement
+                            ? () => _enchainer(1)
+                            : null,
+                      ),
+                    ],
+                    IconButton(
+                      tooltip: "Ouvrir dans le navigateur",
+                      icon: const Icon(Icons.open_in_browser),
+                      onPressed: _ouvrirDansLeNavigateur,
+                    ),
+                  ],
+                ),
           body: Column(children: [
-            if (_probleme != null)
+            if (_enchainement)
+              Container(
+                width: double.infinity,
+                color: cs.surfaceContainerHigh,
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: Text("Recherche de l'épisode sur ${widget.enTete?.site ?? nameSite}…",
+                    style: tt.bodyMedium),
+              ),
+            if (_enchainement)
+              const LinearProgressIndicator(minHeight: 2)
+            else if (_progression < 1)
+              LinearProgressIndicator(
+                  minHeight: 2, value: _progression == 0 ? null : _progression),
+            if (_probleme != null && !paysage)
               MaterialBanner(
                 leading: const Icon(Icons.warning_amber_rounded),
                 content: Text("$_probleme\nLa page peut rester noire ici : "
@@ -326,7 +496,14 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                 useShouldOverrideUrlLoading: true,
                 mediaPlaybackRequiresUserGesture: false,
                 contentBlockers: _bloqueursPub,
+                // le bouton plein écran des lecteurs (dans leurs iframes)
+                iframeAllowFullscreen: true,
               ),
+              onProgressChanged: (controller, progression) {
+                if (mounted) setState(() => _progression = progression / 100);
+              },
+              onEnterFullscreen: (controller) => _entrerPleinEcran(),
+              onExitFullscreen: (controller) => _sortirPleinEcran(),
               onWebViewCreated: (controller) {
                 _webViewController = controller;
               },
@@ -356,6 +533,9 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
               initialUrlRequest:
                   URLRequest(url: WebUri(widget.UrlSiteVideo)))),
           ])),
+          ),
+        );
+      }),
     );
   }
 }

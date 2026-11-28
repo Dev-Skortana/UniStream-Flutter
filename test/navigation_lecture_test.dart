@@ -120,6 +120,22 @@ void main() {
       expect(s.first.nomSite, 'JustStream');
     });
 
+    test('enchaîner un épisode : même site et même langue, sinon même site, sinon -1', () {
+      final s = [
+        const SourceLecture(site: 'Anime-sama · VOSTFR', lien: 'a'),
+        const SourceLecture(site: 'JustStream · VOSTFR', lien: 'b'),
+        const SourceLecture(site: 'JustStream · VF', lien: 'c'),
+      ];
+      expect(NavigationLecture.indexMemeSource(s, 'JustStream · VF'), 2);
+      expect(NavigationLecture.indexMemeSource(s, 'Anime-sama · VF'), 0);
+      expect(NavigationLecture.indexMemeSource(s, 'Vostfree · VOSTFR'), -1);
+    });
+
+    test('étiquette d\'épisode de la barre de lecture', () {
+      expect(EnTeteLecture.etiquette((2, 11)), 'S2·É11');
+      expect(EnTeteLecture.etiquette(null), isNull);
+    });
+
     test('une seule tuile « Dernière utilisée » : le nom exact passe avant le site', () {
       final s = [
         const SourceLecture(site: 'JustStream · VOSTFR', lien: 'a'),

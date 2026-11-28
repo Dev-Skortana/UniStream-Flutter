@@ -188,6 +188,14 @@ class ViewmodelLecture {
     chercher();
   }
 
+  /// Passe à [nouvel] épisode et attend la fin de la recherche (écran de
+  /// lecture : ‹ › enchaîne sans repasser par la feuille).
+  Future<void> allerA((int, int) nouvel) async {
+    episode.value = nouvel;
+    onglet.value = OngletLecture.sources;
+    await chercher();
+  }
+
   /// Prépare la lecture sur la source [index] et l'enregistre dans
   /// l'historique avec son site. Renvoie le lien et la requête d'épisode
   /// attendus par l'écran de lecture.
