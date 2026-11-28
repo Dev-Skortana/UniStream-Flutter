@@ -157,17 +157,50 @@ class ScriptsCinema {
   function taille(el) { var r = el.getBoundingClientRect(); return { l: Math.round(r.width), h: Math.round(r.height) }; }
   function affiche(el) { var s = getComputedStyle(el); return s.display !== 'none'; }
 
-  function trouverLecteur() {
-    if (CONF.iframe) {
-      try { var e = document.querySelector(CONF.iframe); if (e) return { el: e, chemin: 'serveur' }; } catch (x) {}
-    }
+  // Un vrai lecteur : la plus grande iframe ou <video> au format vidéo
+  // (1,3 à 2,6 de large pour 1 de haut : une pub 300×250 ne passe pas).
+  function lecteurReel() {
     var meilleur = null, aire = 0, c = document.querySelectorAll('iframe, video');
     for (var i = 0; i < c.length; i++) {
       var t = taille(c[i]);
       if (t.l < 200 || t.h < 110 || !affiche(c[i])) continue;
+      var format = t.l / t.h;
+      if (format < 1.3 || format > 2.6) continue;
       if (t.l * t.h > aire) { aire = t.l * t.h; meilleur = c[i]; }
     }
-    return meilleur ? { el: meilleur, chemin: 'heuristique' } : null;
+    return meilleur;
+  }
+
+  // Emplacement d'un lecteur chargé au clic (JustStream : une affiche et un
+  // bouton play, l'iframe n'arrive qu'après) : le bloc le plus profond dont
+  // l'id ou la classe évoque un lecteur, hors pubs, listes et commandes.
+  var NOM_LECTEUR = /player|lecteur|video|iframe/i;
+  var NOM_EXCLU = /over|under|\bads?\b|pub|banner|popup|modal|list|menu|nav|control|tabs?\b|thumb|related|comment/i;
+  function emplacement() {
+    var c = [], tous = document.querySelectorAll('[id],[class]');
+    for (var i = 0; i < tous.length; i++) {
+      var el = tous[i];
+      if (el === document.body || el === html) continue;
+      var nom = (el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : '');
+      if (!NOM_LECTEUR.test(nom) || NOM_EXCLU.test(nom)) continue;
+      var t = taille(el);
+      if (t.l < 200 || t.h < 110 || !affiche(el)) continue;
+      c.push(el);
+    }
+    c = c.filter(function (el) { return !c.some(function (o) { return o !== el && el.contains(o); }); });
+    var meilleur = null, aire = 0;
+    c.forEach(function (el) { var t = taille(el); if (t.l * t.h > aire) { aire = t.l * t.h; meilleur = el; } });
+    return meilleur;
+  }
+
+  function trouverLecteur() {
+    if (CONF.iframe) {
+      try { var e = document.querySelector(CONF.iframe); if (e) return { el: e, chemin: 'serveur' }; } catch (x) {}
+    }
+    var reel = lecteurReel();
+    if (reel) return { el: reel, chemin: 'heuristique' };
+    var place = emplacement();
+    return place ? { el: place, chemin: 'emplacement' } : null;
   }
 
   function estActif(el) {
@@ -231,6 +264,16 @@ class ScriptsCinema {
   function verifier() {
     if (!actif) return;
     if (lecteur && !document.contains(lecteur)) lecteur = null; // remplacé par le site
+    // Emplacement : dès que le site y charge son lecteur (après le clic sur
+    // play), c'est ce lecteur qui passe en grand.
+    if (lecteur && chemin === 'emplacement') {
+      var reel = lecteurReel();
+      if (reel && reel !== lecteur) {
+        lecteur.removeAttribute('data-us-lecteur');
+        lecteur = reel; chemin = 'heuristique';
+        lecteur.setAttribute('data-us-lecteur', '1');
+      }
+    }
     if (!lecteur) {
       var r = trouverLecteur();
       if (r) {
@@ -242,7 +285,8 @@ class ScriptsCinema {
     }
     groupe = trouverBoutons();
     if (lecteur) signaler();
-    if (Date.now() >= fin) arreter();
+    // un emplacement reste surveillé (10 min au plus) : le clic peut tarder
+    if (Date.now() >= fin && (chemin !== 'emplacement' || Date.now() >= fin + 600000)) arreter();
   }
 
   function arreter() {
