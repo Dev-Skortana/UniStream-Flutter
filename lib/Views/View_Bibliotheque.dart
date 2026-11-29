@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:unistream/Views/Templates/Rangee_Puces.dart';
 import 'package:unistream/Services/Features/Bibliotheque/Filtre_Bibliotheque.dart';
 import 'package:unistream/Services/Features/Historique/Suivi_Visionnage.dart';
 import 'package:unistream/ViewModels/ViewModel_Bibliotheque.dart';
@@ -72,14 +73,14 @@ class ViewBibliothequeState extends State<ViewBibliotheque> {
             ),
             const SizedBox(height: 8),
             // Ligne 1 : type d'œuvre (famille | format).
-            _RangeePuces(children: [
+            RangeePuces(children: [
               for (final e in _familles.entries)
                 FilterChip(
                   label: Text(e.value),
                   selected: filtre.familles.contains(e.key),
                   onSelected: (_) => _vm.basculerFamille(e.key),
                 ),
-              const _Separateur(),
+              const SeparateurPuces(),
               for (final e in _formats.entries)
                 FilterChip(
                   label: Text(e.value),
@@ -91,7 +92,7 @@ class ViewBibliothequeState extends State<ViewBibliotheque> {
             // les plus fréquents d'abord. « n genres ✕ » apparaît en tête
             // dès qu'un genre est coché, même s'il est hors de l'écran.
             if (_vm.genresDisponibles.isNotEmpty) ...[
-              _RangeePuces(children: [
+              RangeePuces(children: [
                 if (filtre.genres.isNotEmpty)
                   InputChip(
                     label: Text(filtre.genres.length == 1
@@ -235,36 +236,4 @@ class CarteAffiche extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Une ligne de puces qui défile à l'horizontale : prend toujours une seule
-/// ligne de hauteur, quel que soit le nombre de puces.
-class _RangeePuces extends StatelessWidget {
-  final List<Widget> children;
-  const _RangeePuces({required this.children});
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        // 48 : la zone tactile minimale d'une puce Material.
-        height: 48,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          itemCount: children.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 8),
-          itemBuilder: (_, i) => Center(child: children[i]),
-        ),
-      );
-}
-
-/// Trait vertical entre deux groupes de puces.
-class _Separateur extends StatelessWidget {
-  const _Separateur();
-
-  @override
-  Widget build(BuildContext context) => Container(
-        width: 1,
-        height: 24,
-        color: Theme.of(context).colorScheme.outlineVariant,
-      );
 }

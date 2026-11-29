@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:unistream/Views/Templates/Bouton_Theme.dart';
+import 'package:unistream/Views/Templates/Rangee_Puces.dart';
 import 'package:gathering_datas_videos_from_web/gathering_datas_videos_from_web.dart';
 import 'package:unistream/Models/Ajout_Oeuvre.dart';
 import 'package:unistream/ViewModels/ViewModel_Ajout_Oeuvre.dart';
@@ -127,10 +128,11 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
                       }),
             ),
           ),
-          const SizedBox(height: 8),
-          _filtres(vm, occupe),
         ]),
       ),
+      const SizedBox(height: 4),
+      // bord à bord, comme dans la Bibliothèque : la rangée défile sous les marges
+      _filtres(vm, occupe),
       SizedBox(height: 4, child: vm.chercheEnCours.value ? const LinearProgressIndicator() : null),
       if (vm.erreur.value != null)
         ListTile(
@@ -162,24 +164,35 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
     ]);
   }
 
-  /// Langue, format et famille, comme dans la Bibliothèque. Une langue ou une
-  /// catégorie inconnue reste affichée (voir FiltresAjout).
+  /// Langue │ format │ famille, sur une rangée qui défile, comme dans la
+  /// Bibliothèque. Dès qu'un filtre est actif, « n filtres ✕ » s'affiche en
+  /// tête : visible même si les puces cochées sont hors de l'écran.
+  /// Une langue ou une catégorie inconnue reste affichée (voir FiltresAjout).
   Widget _filtres(ViewmodelAjoutOeuvre vm, bool occupe) {
     final f = vm.filtres.value;
+    final int n = f.langues.length + f.categories.length + f.familles.length;
     Widget puce(String libelle, bool choisi, VoidCallback action) => FilterChip(
-        label: Text(libelle), selected: choisi, visualDensity: VisualDensity.compact, onSelected: occupe ? null : (_) => action());
-    return Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        label: Text(libelle), selected: choisi, onSelected: occupe ? null : (_) => action());
+    return RangeePuces(children: [
+      if (n > 0)
+        InputChip(
+          label: Text(n == 1 ? '1 filtre' : '$n filtres'),
+          onDeleted: occupe ? null : vm.effacerFiltres,
+          deleteButtonTooltipMessage: 'Retirer les filtres',
+          shape: const StadiumBorder(),
+          backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+          side: BorderSide.none,
+        ),
       puce('VF', f.langues.contains('vf'), () => vm.basculerLangue('vf')),
       puce('VOSTFR', f.langues.contains('vostfr'), () => vm.basculerLangue('vostfr')),
-      const SizedBox(width: 8),
+      const SeparateurPuces(),
       puce('Séries', f.categories.contains('Serie'), () => vm.basculerCategorie('Serie')),
       puce('Films', f.categories.contains('Film'), () => vm.basculerCategorie('Film')),
-      const SizedBox(width: 8),
+      const SeparateurPuces(),
       puce('Anime', f.familles.contains('Anime'), () => vm.basculerFamille('Anime')),
       puce('Drama', f.familles.contains('Drama'), () => vm.basculerFamille('Drama')),
       puce(familleLiveAction, f.familles.contains(familleLiveAction),
           () => vm.basculerFamille(familleLiveAction)),
-      if (f.actifs) TextButton(onPressed: occupe ? null : vm.effacerFiltres, child: const Text('Effacer')),
     ]);
   }
 
