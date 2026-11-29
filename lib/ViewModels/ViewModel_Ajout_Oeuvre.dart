@@ -57,6 +57,7 @@ class ViewmodelAjoutOeuvre {
 
   void basculerLangue(String l) => filtres.value = filtres.value.basculerLangue(l);
   void basculerFamille(String f) => filtres.value = filtres.value.basculerFamille(f);
+  void basculerCategorie(String c) => filtres.value = filtres.value.basculerCategorie(c);
   void effacerFiltres() => filtres.value = const FiltresAjout();
 
   // ─── Recherche ────────────────────────────────────────────────────────

@@ -162,8 +162,8 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
     ]);
   }
 
-  /// Deux filtres seulement, sur des données fiables : la langue et la famille.
-  /// (La catégorie Film/Série est souvent inconnue avant lecture de la fiche : la filtrer cacherait des films.)
+  /// Langue, format et famille, comme dans la Bibliothèque. Une langue ou une
+  /// catégorie inconnue reste affichée (voir FiltresAjout).
   Widget _filtres(ViewmodelAjoutOeuvre vm, bool occupe) {
     final f = vm.filtres.value;
     Widget puce(String libelle, bool choisi, VoidCallback action) => FilterChip(
@@ -172,8 +172,13 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
       puce('VF', f.langues.contains('vf'), () => vm.basculerLangue('vf')),
       puce('VOSTFR', f.langues.contains('vostfr'), () => vm.basculerLangue('vostfr')),
       const SizedBox(width: 8),
+      puce('Séries', f.categories.contains('Serie'), () => vm.basculerCategorie('Serie')),
+      puce('Films', f.categories.contains('Film'), () => vm.basculerCategorie('Film')),
+      const SizedBox(width: 8),
       puce('Anime', f.familles.contains('Anime'), () => vm.basculerFamille('Anime')),
       puce('Drama', f.familles.contains('Drama'), () => vm.basculerFamille('Drama')),
+      puce(familleLiveAction, f.familles.contains(familleLiveAction),
+          () => vm.basculerFamille(familleLiveAction)),
       if (f.actifs) TextButton(onPressed: occupe ? null : vm.effacerFiltres, child: const Text('Effacer')),
     ]);
   }
@@ -232,7 +237,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(g.titreOeuvre, style: Theme.of(context).textTheme.titleSmall),
-            Text(g.famille.isEmpty ? 'famille ?' : g.famille, style: Theme.of(context).textTheme.bodySmall),
+            Text(familleAffichee(g.famille), style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 4),
             Wrap(spacing: 6, runSpacing: 4, children: [
               for (final v in g.versions)

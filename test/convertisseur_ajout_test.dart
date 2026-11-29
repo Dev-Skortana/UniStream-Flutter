@@ -125,11 +125,29 @@ void main() {
       expect(aAjouter.length, 2);
     });
 
-    test('les valeurs inconnues ne sont jamais exclues', () {
+    test('une langue inconnue n\'est jamais exclue ; famille vide = live action', () {
       final (aAjouter, _) = ConvertisseurAjout.repartir(
           groupes, const EtatBibliotheque(), const FiltresAjout(langues: {'vf'}, familles: {'Anime'}));
-      // œuvre 1 : seule sa version VF reste ; œuvre 2 (VOSTFR, Drama) exclue ; œuvre 3 (langue et famille ?) gardée
-      expect({for (final g in aAjouter) g.idOeuvre: g.versions.length}, {1: 1, 3: 1});
+      // œuvre 1 : seule sa version VF reste ; œuvre 2 (VOSTFR, Drama) exclue ; œuvre 3 (live action) exclue
+      expect({for (final g in aAjouter) g.idOeuvre: g.versions.length}, {1: 1});
+      final (live, _) = ConvertisseurAjout.repartir(
+          groupes, const EtatBibliotheque(), const FiltresAjout(familles: {familleLiveAction}));
+      expect(live.map((g) => g.idOeuvre), [3]);
+      expect(familleAffichee(''), 'Live action');
+    });
+
+    test('Séries / Films : catégorie inconnue ou « Autre » gardée', () {
+      VersionTrouvee c(int oeuvre, String? categorie) => VersionTrouvee.depuisJson({
+            'cle': 'k$oeuvre', 'id_site': 's', 'url_fiche': 'u', 'titre': 'T', 'oeuvre_id': oeuvre,
+            'famille': '', 'categorie': categorie, 'langues': [],
+          });
+      final g = ConvertisseurAjout.regrouper([c(1, 'Film'), c(2, 'Serie'), c(3, null), c(4, 'Autre')]);
+      final (films, _) = ConvertisseurAjout.repartir(
+          g, const EtatBibliotheque(), const FiltresAjout(categories: {'Film'}));
+      expect(films.map((x) => x.idOeuvre).toSet(), {1, 3, 4});
+      final (lesDeux, _) = ConvertisseurAjout.repartir(
+          g, const EtatBibliotheque(), const FiltresAjout(categories: {'Film', 'Serie'}));
+      expect(lesDeux.length, 4);
     });
 
     test('langues du serveur en majuscules : le filtre VF les trouve', () {

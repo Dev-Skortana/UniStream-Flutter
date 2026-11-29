@@ -41,8 +41,11 @@ class ConvertisseurAjout {
 
   static bool _passe(VersionTrouvee v, String famille, FiltresAjout f) {
     final langueOk = f.langues.isEmpty || v.langues.isEmpty || v.langues.any(f.langues.contains);
-    final familleOk = f.familles.isEmpty || famille.isEmpty || f.familles.contains(famille);
-    return langueOk && familleOk;
+    // famille vide = live action (comme à l'ajout) : plus une valeur inconnue
+    final familleOk = f.familles.isEmpty || f.familles.contains(familleAffichee(famille));
+    final c = v.categorie;
+    final categorieOk = f.categories.isEmpty || c == null || c == 'Autre' || f.categories.contains(c);
+    return langueOk && familleOk && categorieOk;
   }
 
   /// (à ajouter, dans ma bibliothèque) après filtrage. Une œuvre sans version restante disparaît.
