@@ -13,12 +13,16 @@ import 'package:unistream/Database/Data_Initialize.dart';
 import 'package:unistream/Helpers/Manager_Of_Location_Folder_File_Of_App.dart';
 import 'package:unistream/Helpers/Manager_Permission.dart';
 import 'package:unistream/Services/Databases/Reboot_Database_Manager.dart';
+import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
 import 'package:unistream/Views/MainWrapper.dart';
 import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Helpers/Theme_Controller.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Config passée au lancement (--dart-define-from-file=config.json) : sans
+  // elle, l'appli bascule en silence sur la recherche du téléphone.
+  debugPrint("[Config] ${ApiUnistreamConfig.resume()}");
   await saveFilesIntoApp();
   // Pré-charge le User-Agent de la WebView (facultatif : launch() le fait aussi).
   // Lancé sans await pour ne pas retarder l'affichage.

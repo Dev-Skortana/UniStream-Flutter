@@ -12,6 +12,18 @@ class ApiUnistreamConfig {
   static const String cle = String.fromEnvironment('UNISTREAM_API_CLE');
 
   static bool get configuree => url.isNotEmpty && cle.isNotEmpty;
+
+  /// Ligne lisible pour la trace [Config] du démarrage. La clé n'est jamais
+  /// écrite, seulement sa présence.
+  static String resume({String url = ApiUnistreamConfig.url, String cle = ApiUnistreamConfig.cle}) {
+    if (url.isEmpty && cle.isEmpty) {
+      return "serveur NON configuré : lancé sans --dart-define-from-file=config.json ? "
+          "Liens et ajout passeront par le téléphone (lent, sans cache).";
+    }
+    if (url.isEmpty) return "serveur NON configuré : UNISTREAM_API_URL manque dans config.json.";
+    if (cle.isEmpty) return "serveur NON configuré : UNISTREAM_API_CLE manque dans config.json.";
+    return "serveur $url (clé présente)";
+  }
 }
 
 /// Erreur lisible par l'utilisateur : « je n'ai pas pu répondre » (réseau, clé, serveur),

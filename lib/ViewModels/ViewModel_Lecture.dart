@@ -137,10 +137,17 @@ class ViewmodelLecture {
 
   /// true si le serveur a fourni au moins une source (la recherche s'arrête là).
   Future<bool> _chercherSurLeServeur(int generation, (int, int)? e) async {
-    if (!ApiUnistreamConfig.configuree || _serveurJoignable == false) return false;
+    if (!ApiUnistreamConfig.configuree) {
+      debugPrint("[Lecture] serveur non configuré : recherche sur le téléphone");
+      return false;
+    }
+    if (_serveurJoignable == false) return false;
     try {
       final lien = await OeuvreLienManager().lienServeur(oeuvre.titre);
-      if (lien == null) return false; // titre non relié : secours du téléphone
+      if (lien == null) {
+        debugPrint("[Lecture] « ${oeuvre.titre} » non relié au serveur : recherche sur le téléphone");
+        return false;
+      }
       final api = ApiUnistream();
       _serveurJoignable ??= await api.sante(delai: delaiSante);
       if (_serveurJoignable != true || generation != _generation) return false;
