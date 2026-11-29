@@ -500,7 +500,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                         TuileSource(
                           source: widget.sources[i],
                           rang: (i + 1).toString().padLeft(2, '0'),
-                          accent: TuileSource.accent(feuille, i),
+                          accent: TuileSource.couleurRang(feuille, i),
                           choisie: i == widget.sourceEnCours,
                           derniere: false,
                           onTap: () {

@@ -444,7 +444,7 @@ class FeuilleLectureState extends State<FeuilleLecture> {
                 TuileSource(
                   source: sources[i],
                   rang: (i + 1).toString().padLeft(2, '0'),
-                  accent: TuileSource.accent(context, i),
+                  accent: TuileSource.couleurRang(context, i),
                   choisie: i == _vm.choisie.value,
                   derniere: _vm.estDerniereSource(i),
                   onTap: () => _vm.choisirSource(i),

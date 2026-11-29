@@ -29,7 +29,7 @@ class TuileSource extends StatelessWidget {
   });
 
   /// Couleur du numéro « 01 / 02 / 03 » : une teinte par rang.
-  static Color accent(BuildContext context, int i) {
+  static Color couleurRang(BuildContext context, int i) {
     final cs = Theme.of(context).colorScheme;
     final sombre = Theme.of(context).brightness == Brightness.dark;
     final teintes = [
