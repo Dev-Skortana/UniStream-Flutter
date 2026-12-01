@@ -125,11 +125,29 @@ void main() {
       expect(aAjouter.length, 2);
     });
 
-    test('les valeurs inconnues ne sont jamais exclues', () {
+    test('une langue inconnue n\'est jamais exclue ; famille vide = live action', () {
       final (aAjouter, _) = ConvertisseurAjout.repartir(
           groupes, const EtatBibliotheque(), const FiltresAjout(langues: {'vf'}, familles: {'Anime'}));
-      // œuvre 1 : seule sa version VF reste ; œuvre 2 (VOSTFR, Drama) exclue ; œuvre 3 (langue et famille ?) gardée
-      expect({for (final g in aAjouter) g.idOeuvre: g.versions.length}, {1: 1, 3: 1});
+      // œuvre 1 : seule sa version VF reste ; œuvre 2 (VOSTFR, Drama) exclue ; œuvre 3 (live action) exclue
+      expect({for (final g in aAjouter) g.idOeuvre: g.versions.length}, {1: 1});
+      final (live, _) = ConvertisseurAjout.repartir(
+          groupes, const EtatBibliotheque(), const FiltresAjout(familles: {familleLiveAction}));
+      expect(live.map((g) => g.idOeuvre), [3]);
+      expect(familleAffichee(''), 'Live action');
+    });
+
+    test('Séries / Films : catégorie inconnue ou « Autre » gardée', () {
+      VersionTrouvee c(int oeuvre, String? categorie) => VersionTrouvee.depuisJson({
+            'cle': 'k$oeuvre', 'id_site': 's', 'url_fiche': 'u', 'titre': 'T', 'oeuvre_id': oeuvre,
+            'famille': '', 'categorie': categorie, 'langues': [],
+          });
+      final g = ConvertisseurAjout.regrouper([c(1, 'Film'), c(2, 'Serie'), c(3, null), c(4, 'Autre')]);
+      final (films, _) = ConvertisseurAjout.repartir(
+          g, const EtatBibliotheque(), const FiltresAjout(categories: {'Film'}));
+      expect(films.map((x) => x.idOeuvre).toSet(), {1, 3, 4});
+      final (lesDeux, _) = ConvertisseurAjout.repartir(
+          g, const EtatBibliotheque(), const FiltresAjout(categories: {'Film', 'Serie'}));
+      expect(lesDeux.length, 4);
     });
 
     test('langues du serveur en majuscules : le filtre VF les trouve', () {
@@ -152,5 +170,53 @@ void main() {
       final g = ConvertisseurAjout.regrouper([v(9, 'x', []), v(4, 'y', []), v(9, 'z', [])], trier: false);
       expect(g.map((x) => x.idOeuvre), [9, 4]);
     });
+  });
+
+  group('recherche par œuvre (fiches sœurs)', () {
+    VersionTrouvee f(String cle, String titre, {bool soeur = false, String site = 'Vostfree'}) =>
+        VersionTrouvee.depuisJson({
+          'cle': cle, 'id_site': 's', 'site': site, 'url_fiche': 'u', 'titre': titre,
+          'titre_oeuvre': 'Shingeki no Kyojin', 'oeuvre_id': 5097, 'famille': 'Anime', 'langues': ['VF'],
+          'score': 90, 'correspondance': 'mot', if (soeur) 'par_oeuvre': true,
+        });
+    final versions = [
+      f('a', "L'attaque des Titans Saison 1 FRENCH"),
+      f('b', "L'attaque des Titans Saison 2 FRENCH"),
+      f('c', 'Shingeki no Kyojin', soeur: true, site: 'Anime-sama'),
+    ];
+    final g = ConvertisseurAjout.regrouper(versions).single;
+
+    test('une seule œuvre, au titre de l\'œuvre, avec ses trois fiches', () {
+      expect(g.titreOeuvre, 'Shingeki no Kyojin');
+      expect(g.versions.length, 3);
+      expect(g.versions.where((v) => v.parOeuvre).single.site, 'Anime-sama');
+      expect(g.partielle, isFalse);
+    });
+
+    test('« trouvé : … » seulement si le titre trouvé diffère de celui de l\'œuvre', () {
+      expect(ConvertisseurAjout.titreTrouve(g), "L'attaque des Titans Saison 1 FRENCH");
+      final direct = ConvertisseurAjout.regrouper([f('c', 'Shingeki no Kyojin (VF)')]).single;
+      expect(ConvertisseurAjout.titreTrouve(direct), isNull);
+    });
+
+    test('deux puces identiques sont départagées par la saison', () {
+      // List.sort n'est pas stable : l'ordre des deux puces Vostfree n'est pas garanti, leurs libellés si
+      expect([for (final v in g.versions) ConvertisseurAjout.libelleVersion(v, g.versions)],
+          unorderedEquals(['VF · Anime-sama', 'VF · Vostfree · S1', 'VF · Vostfree · S2']));
+      final sansSaison = [f('x', 'Truc'), f('y', 'Truc bis')];
+      expect([for (final v in sansSaison) ConvertisseurAjout.libelleVersion(v, sansSaison)],
+          ['VF · Vostfree · 1', 'VF · Vostfree · 2']);
+    });
+  });
+
+  test('œuvre trouvée par un autre nom : « trouvé : Attack on Titan »', () {
+    final v = VersionTrouvee.depuisJson({
+      'cle': 'a', 'id_site': 's', 'site': 'Anime-sama', 'url_fiche': 'u', 'titre': 'Shingeki no Kyojin',
+      'titre_oeuvre': 'Shingeki no Kyojin', 'oeuvre_id': 5097, 'famille': 'Anime', 'langues': ['vostfr'],
+      'score': 89, 'correspondance': 'mot', 'par_oeuvre': true, 'trouve_par': 'Attack on Titan',
+    });
+    final g = ConvertisseurAjout.regrouper([v]).single;
+    expect(ConvertisseurAjout.titreTrouve(g), 'Attack on Titan');
+    expect(v.avecLangues(['vf']).trouvePar, 'Attack on Titan');
   });
 }

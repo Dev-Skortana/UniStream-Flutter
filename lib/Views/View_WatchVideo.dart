@@ -1,6 +1,16 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:unistream/Services/Features/Chrome_Safari/Chrome_Safari_Custom.dart';
+import 'package:unistream/Services/Features/Lecture/Lecteurs_Retenus.dart';
+import 'package:unistream/Services/Features/Lecture/Mode_Cinema.dart';
+import 'package:unistream/Services/Features/Lecture/Navigation_Lecture.dart';
+import 'package:unistream/Views/Helpers/Theme.dart';
+import 'package:unistream/Views/Templates/Tuile_Source.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 class ViewWatchvideo extends StatefulWidget {
@@ -8,23 +18,99 @@ class ViewWatchvideo extends StatefulWidget {
   final String RequestEpisode;
   final String episode_into_caracteres;
 
+  /// Même page sur d'autres domaines du site, essayés si [UrlSiteVideo] ne
+  /// répond pas (domaine mort ou injoignable depuis le téléphone).
+  final List<String> liensSecours;
+
+  /// Œuvre, épisode, site et langue affichés dans la barre. null : la barre
+  /// affiche le nom de domaine, comme avant.
+  final EnTeteLecture? enTete;
+
+  /// ‹ › : renvoie l'écran qui lit l'épisode voisin (-1 / +1) sur la même
+  /// source, ou null (l'écran se ferme et la feuille de lecture prend le
+  /// relais). null : pas de ‹ ›.
+  final Future<Route<void>?> Function(int sens)? enchainer;
+  final bool aPrecedent;
+  final bool aSuivant;
+
+  /// Sélecteurs du lecteur fournis par le serveur (mode cinéma) ; sinon
+  /// l'heuristique.
+  final SelecteursLecture selecteurs;
+
+  /// « Autre source » sans quitter l'écran : les sources de l'épisode, celle
+  /// en cours, et l'ouverture d'une autre (renvoie l'écran qui la lit).
+  /// [ouvrirSource] null : « Autre source » ramène à la feuille de lecture.
+  final List<SourceLecture> sources;
+  final int sourceEnCours;
+  final Future<Route<void>?> Function(int index)? ouvrirSource;
+
   const ViewWatchvideo(
       {super.key,
       required this.UrlSiteVideo,
+      this.liensSecours = const [],
       this.RequestEpisode = "",
-      this.episode_into_caracteres = ""});
+      this.episode_into_caracteres = "",
+      this.enTete,
+      this.enchainer,
+      this.aPrecedent = false,
+      this.aSuivant = false,
+      this.selecteurs = SelecteursLecture.aucun,
+      this.sources = const [],
+      this.sourceEnCours = -1,
+      this.ouvrirSource});
 
   @override
   State<ViewWatchvideo> createState() => _ViewWatchvideoState();
 }
 
 class _ViewWatchvideoState extends State<ViewWatchvideo> {
-  late final String nameSite;
+  late String nameSite;
 
   /// Domaine du site de lecture (« anime-sama.to », « vostfree.ws »…).
   /// Seule la page PRINCIPALE est limitée à ce domaine : les lecteurs vidéo
   /// sont dans des iframes hébergées ailleurs et restent autorisés.
-  late final String _domaineAutorise;
+  late String _domaineAutorise;
+
+  /// Nom du site sans son extension (« juststreami » pour juststreami.boats).
+  /// Ces sites changent souvent d'extension (.sbs → .boats → …) et redirigent
+  /// vers la nouvelle : une redirection vers le même nom reste autorisée.
+  late final String _nomDuSite;
+
+  /// La page principale a fini de charger au moins une fois.
+  bool _pageChargee = false;
+
+  /// La navigation en cours de la page principale a échoué : le onLoadStop
+  /// qui suit est celui de la page d'erreur de la WebView, pas du site.
+  bool _echecNavigation = false;
+
+  /// Domaines de secours pas encore essayés.
+  late final List<String> _secoursRestants = [...widget.liensSecours];
+
+  /// Erreurs réseau (le domaine ne répond pas) : un autre domaine peut marcher.
+  /// Une IP 127.0.0.1 (CONNECTION_REFUSED) vient du DNS utilisé par le
+  /// téléphone : le domaine y est filtré ou bloqué.
+  static const List<String> _erreursReseau = [
+    "ERR_CONNECTION_REFUSED",
+    "ERR_NAME_NOT_RESOLVED",
+    "ERR_ADDRESS_UNREACHABLE",
+    "ERR_CONNECTION_TIMED_OUT",
+    "ERR_CONNECTION_RESET",
+    "ERR_CONNECTION_CLOSED",
+  ];
+
+  /// Problème à signaler (page bloquée, erreur réseau ou HTTP), avec un
+  /// bouton « Ouvrir dans le navigateur ». null : rien à signaler.
+  String? _probleme;
+
+  /// Le bandeau affiché vient d'une erreur HTTP (et peut donc disparaître
+  /// si la page se recharge d'elle-même).
+  bool _problemeHttp = false;
+
+  /// Erreur HTTP de la page principale pas encore affichée : les pages de
+  /// vérification anti-robots répondent 503 puis rechargent la page une fois
+  /// le contrôle passé. On n'affiche l'erreur que si rien ne repart en 5 s.
+  Timer? _minuteurErreurHttp;
+  static const Duration _delaiErreurHttp = Duration(seconds: 5);
 
   /// Nullable : la WebView peut être détruite avant d'avoir été créée,
   /// et on le remet à null dans dispose() pour bloquer tout appel tardif.
@@ -33,6 +119,55 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// La sélection de l'épisode ne se fait qu'une fois : onLoadStop est
   /// rappelé à chaque navigation (y compris celle que provoque la sélection).
   bool _episodeSelectionne = false;
+
+  /// Téléphone en paysage : la barre et les barres système s'effacent.
+  bool _paysage = false;
+
+  /// Le lecteur vidéo est en plein écran (bouton du lecteur) : forcé en
+  /// paysage, et Retour en sort au lieu de quitter l'écran.
+  bool _pleinEcran = false;
+
+  /// Recherche de l'épisode voisin (‹ ›) ou ouverture d'une autre source.
+  bool _enchainement = false;
+  String _texteAttente = "";
+
+  /// Paysage : commandes de l'appli par-dessus le lecteur, masquées après
+  /// 3 s ; un toucher les ramène.
+  bool _commandes = true;
+  Timer? _minuteurCommandes;
+
+  /// Lecteur retenu pour ce site (clé normalisée), choisi d'office une fois
+  /// par écran ; [_noteRetenu] le signale sous les puces.
+  String? _retenu;
+  bool _retenuApplique = false;
+  String? _noteRetenu;
+
+  /// Site pour la mémoire des lecteurs : « JustStream », sinon le domaine.
+  String get _siteMemoire => widget.enTete?.site ?? nameSite;
+
+  /// Chargement de la page, de 0 à 1.
+  double _progression = 0;
+
+  /// Mode cinéma voulu (sinon : page complète).
+  bool _cinema = true;
+
+  /// Résultat de la recherche du lecteur ; null : recherche en cours.
+  EtatCinema? _etatCinema;
+
+  /// Aucun lecteur trouvé : la page s'affiche en entier, avec un message.
+  bool _introuvable = false;
+
+  /// Aide « Le lecteur ne démarre pas ? » dépliée.
+  bool _aide = false;
+
+  /// Filet de sécurité : si le script ne répond jamais (page bloquée, script
+  /// refusé), on n'attend pas indéfiniment derrière un écran noir.
+  Timer? _minuteurCinema;
+  static const Duration _delaiCinema = Duration(seconds: 8);
+
+  /// La WebView garde son état quand la mise en page change (lecteur 16:9 en
+  /// mode cinéma, page entière sinon) : pas de rechargement.
+  final GlobalKey _cleWebView = GlobalKey();
 
   /// Régies publicitaires bloquées (mêmes motifs que Browser_Automation.dart).
   static final List<ContentBlocker> _bloqueursPub = [
@@ -52,11 +187,95 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   @override
   void initState() {
     super.initState();
-    nameSite = Uri.tryParse(widget.UrlSiteVideo)?.host ?? widget.UrlSiteVideo;
+    _definirSite(widget.UrlSiteVideo);
+    _nomDuSite = _nom(nameSite);
+    LecteursRetenus.lire(_siteMemoire).then((r) {
+      _retenu = r;
+      _appliquerRetenu();
+    });
+  }
+
+  void _definirSite(String lien) {
+    nameSite = Uri.tryParse(lien)?.host ?? lien;
     final List<String> labels = nameSite.split(".");
     _domaineAutorise = labels.length >= 2
         ? labels.sublist(labels.length - 2).join(".")
         : nameSite;
+  }
+
+  /// La page principale n'a pas pu charger. Erreur réseau avant tout
+  /// chargement et un domaine de secours reste : on l'essaie en silence.
+  void _echecPagePrincipale(WebResourceError error) {
+    _echecNavigation = true;
+    if (!mounted) return;
+    final String detail = error.description;
+    final bool reseau = _erreursReseau.any(detail.contains);
+    final InAppWebViewController? controller = _webViewController;
+    if (reseau && !_pageChargee && _secoursRestants.isNotEmpty && controller != null) {
+      final String suivant = _secoursRestants.removeAt(0);
+      debugPrint("[Lecture] $nameSite ne répond pas ($detail) : essai de $suivant");
+      setState(() => _definirSite(suivant));
+      controller.loadUrl(urlRequest: URLRequest(url: WebUri(suivant)));
+      return;
+    }
+    _signaler(reseau
+        ? "$nameSite ne répond pas depuis le téléphone ($detail)."
+        : "Page impossible à charger : $detail");
+    // page d'erreur : aucun lecteur à attendre derrière un écran noir
+    _minuteurCinema?.cancel();
+    setState(() {
+      _cinema = false;
+      _etatCinema = const EtatCinema(trouve: false);
+    });
+  }
+
+  /// « juststreami » pour « www.juststreami.boats ».
+  static String _nom(String host) {
+    final List<String> labels = host.split(".");
+    return labels.length >= 2 ? labels[labels.length - 2] : host;
+  }
+
+  void _signaler(String message, {bool http = false}) {
+    debugPrint("[Lecture] $message");
+    if (mounted && _probleme == null) {
+      setState(() {
+        _probleme = message;
+        _problemeHttp = http;
+      });
+    }
+  }
+
+  /// Erreur HTTP de la page principale : affichée seulement si aucune
+  /// nouvelle navigation ne démarre dans les 5 s.
+  void _signalerErreurHttpPlusTard(String message) {
+    debugPrint("[Lecture] $message (en attente)");
+    _minuteurErreurHttp?.cancel();
+    _minuteurErreurHttp =
+        Timer(_delaiErreurHttp, () => _signaler(message, http: true));
+  }
+
+  /// Une navigation de la page principale démarre : une erreur HTTP en
+  /// attente ou affichée concernait la tentative précédente.
+  void _nouvelleNavigation() {
+    _minuteurErreurHttp?.cancel();
+    if (_problemeHttp && _probleme != null && mounted) {
+      setState(() {
+        _probleme = null;
+        _problemeHttp = false;
+      });
+    }
+  }
+
+  Future<void> _ouvrirDansLeNavigateur() async {
+    final Uri? actuelle = await _webViewController?.getUrl();
+    final String lien = actuelle?.toString() ?? widget.UrlSiteVideo;
+    try {
+      await ChromeSafariCustom().open(url: WebUri(lien));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Impossible d'ouvrir le navigateur : $e")));
+    }
   }
 
   @override
@@ -64,13 +283,305 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     // Le widget InAppWebView détruit LUI-MÊME son contrôleur : l'appeler ici
     // une deuxième fois provoquait « used after being disposed ».
     _webViewController = null;
+    _minuteurErreurHttp?.cancel();
+    _minuteurCinema?.cancel();
+    _minuteurCommandes?.cancel();
+    // L'appli retrouve ses barres système et toutes ses orientations.
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
+        overlays: SystemUiOverlay.values);
+    SystemChrome.setPreferredOrientations(const []);
     super.dispose();
+  }
+
+  /// Paysage : barres système masquées (elles reviennent d'un glissement
+  /// depuis le bord). Portrait : elles réapparaissent.
+  void _suivreOrientation(bool paysage) {
+    if (paysage == _paysage) return;
+    _paysage = paysage;
+    if (paysage) WidgetsBinding.instance.addPostFrameCallback((_) => _montrerCommandes());
+    SystemChrome.setEnabledSystemUIMode(
+        paysage ? SystemUiMode.immersiveSticky : SystemUiMode.manual,
+        overlays: paysage ? const [] : SystemUiOverlay.values);
+  }
+
+  void _montrerCommandes() {
+    if (!mounted || !_paysage) return;
+    if (!_commandes) setState(() => _commandes = true);
+    _minuteurCommandes?.cancel();
+    _minuteurCommandes = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _commandes = false);
+    });
+  }
+
+  void _entrerPleinEcran() {
+    _pleinEcran = true;
+    SystemChrome.setPreferredOrientations(
+        const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+  }
+
+  void _sortirPleinEcran() {
+    _pleinEcran = false;
+    SystemChrome.setPreferredOrientations(const []);
+  }
+
+  // ---------------------------------------------------------------- cinéma
+
+  /// Scripts injectés dans chaque page : masquage au début (anti-éclair),
+  /// recherche du lecteur à la fin du HTML.
+  UnmodifiableListView<UserScript> _scripts() => UnmodifiableListView([
+        UserScript(
+            source: ScriptsCinema.debut(cinema: _cinema),
+            injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START),
+        UserScript(
+            source: ScriptsCinema.fin(widget.selecteurs),
+            injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END),
+      ]);
+
+  /// Les pages suivantes (navigation dans le site) suivent le mode choisi.
+  Future<void> _majScripts() async {
+    final InAppWebViewController? c = _webViewController;
+    if (c == null) return;
+    try {
+      await c.removeAllUserScripts();
+      await c.addUserScripts(userScripts: _scripts());
+    } catch (e) {
+      debugPrint("[Cinéma] scripts non mis à jour : $e");
+    }
+  }
+
+  Future<void> _js(String source) async {
+    try {
+      await _webViewController?.evaluateJavascript(source: source);
+    } catch (e) {
+      debugPrint("[Cinéma] script refusé : $e");
+    }
+  }
+
+  /// Message du script de la page.
+  void _recevoirCinema(Object? message) {
+    final EtatCinema e = EtatCinema.depuisMessage(message);
+    debugPrint("[Cinéma] ${widget.enTete?.site ?? nameSite} : ${e.resume}");
+    _minuteurCinema?.cancel();
+    if (!mounted || !_cinema) return;
+    setState(() {
+      _etatCinema = e;
+      if (!e.trouve) {
+        _cinema = false;
+        _introuvable = true;
+        _aide = false;
+      }
+    });
+    if (!e.trouve) _majScripts();
+    _appliquerRetenu();
+  }
+
+  /// Les boutons de la page sont connus : le lecteur retenu pour ce site
+  /// est choisi d'office, une fois.
+  void _appliquerRetenu() {
+    final EtatCinema? e = _etatCinema;
+    if (_retenuApplique || e == null || !mounted) return;
+    final int? i = lecteurARetenir(e.lecteurs, _retenu);
+    if (i == null) return;
+    _retenuApplique = true;
+    final String libelle = e.lecteurs.firstWhere((l) => l.index == i).libelle;
+    debugPrint("[Cinéma] $_siteMemoire : lecteur retenu « $libelle »");
+    _choisirLecteur(i, manuel: false);
+    setState(() => _noteRetenu = "« $libelle » choisi d'office : il marchait la dernière fois.");
+  }
+
+  void _pageComplete({bool introuvable = false}) {
+    _minuteurCinema?.cancel();
+    setState(() {
+      _cinema = false;
+      _introuvable = introuvable;
+      _aide = false;
+    });
+    // sans le script (page bloquée), on retire quand même le masque
+    _js("(window.__usCinema && window.__usCinema.pageComplete()) || "
+        "document.documentElement.classList.remove('us-cinema', 'us-attente');");
+    _majScripts();
+  }
+
+  void _modeCinema() {
+    setState(() {
+      _cinema = true;
+      _introuvable = false;
+      _etatCinema = null;
+    });
+    _js("window.__usCinema && window.__usCinema.cinema();");
+    _majScripts();
+    _attendreCinema();
+  }
+
+  void _attendreCinema() {
+    _minuteurCinema?.cancel();
+    _minuteurCinema = Timer(_delaiCinema, () {
+      if (mounted && _cinema && _etatCinema == null) {
+        debugPrint("[Cinéma] pas de réponse du script : page complète");
+        _pageComplete(introuvable: true);
+      }
+    });
+  }
+
+  /// Bouton de lecteur du site [index] : le script appuie dessus.
+  void _choisirLecteur(int index, {bool manuel = true}) {
+    final EtatCinema? e = _etatCinema;
+    if (manuel && e != null) {
+      // choisi à la main = celui qui marche : retenu pour ce site
+      final String libelle =
+          e.lecteurs.firstWhere((l) => l.index == index, orElse: () => const LecteurSite(index: -1, libelle: '')).libelle;
+      if (libelle.isNotEmpty) {
+        _retenu = cleLecteur(libelle);
+        LecteursRetenus.retenir(_siteMemoire, libelle);
+      }
+      _noteRetenu = null;
+    }
+    setState(() {
+      _aide = false;
+      if (e != null) {
+        _etatCinema = EtatCinema(
+            trouve: e.trouve,
+            chemin: e.chemin,
+            largeur: e.largeur,
+            hauteur: e.hauteur,
+            millisecondes: e.millisecondes,
+            lecteurs: [
+              for (final l in e.lecteurs)
+                LecteurSite(index: l.index, libelle: l.libelle, actif: l.index == index)
+            ]);
+      }
+    });
+    _js("window.__usCinema && window.__usCinema.choisir($index);");
+  }
+
+  /// « Autre source » : les sources de l'épisode par-dessus le lecteur ; à
+  /// défaut, retour à la feuille de lecture, restée dessous.
+  void _autreSource() {
+    final ouvrir = widget.ouvrirSource;
+    if (ouvrir == null || widget.sources.length < 2) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() => _aide = false);
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      // la feuille suit le thème sombre de l'écran, pas celui de l'appli
+      backgroundColor: darkMode.colorScheme.surfaceContainerLow,
+      builder: (_) => Theme(data: darkMode, child: Builder(builder: (feuille) {
+        final ColorScheme cs = Theme.of(feuille).colorScheme;
+        final TextTheme tt = Theme.of(feuille).textTheme;
+        final String? ep = widget.enTete?.episode;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text("Changer de source",
+                    style: tt.titleLarge?.copyWith(
+                        fontFamily: policeTitres, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 2),
+                Text(
+                    "${ep == null ? '' : '$ep · '}${widget.sources.length} sources · l'épisode ne change pas",
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                const SizedBox(height: 14),
+                Flexible(
+                  child: GridView.count(
+                    crossAxisCount: 2,
+                    shrinkWrap: true,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: 1.75,
+                    children: [
+                      for (var i = 0; i < widget.sources.length; i++)
+                        TuileSource(
+                          source: widget.sources[i],
+                          rang: (i + 1).toString().padLeft(2, '0'),
+                          accent: TuileSource.couleurRang(feuille, i),
+                          choisie: i == widget.sourceEnCours,
+                          derniere: false,
+                          onTap: () {
+                            Navigator.of(feuille).pop();
+                            if (i != widget.sourceEnCours) _changerSource(i);
+                          },
+                          onLongPress: () {},
+                          onCopier: () {
+                            Clipboard.setData(ClipboardData(text: widget.sources[i].lien));
+                            Navigator.of(feuille).pop();
+                          },
+                          onNavigateur: () {
+                            Navigator.of(feuille).pop();
+                            ChromeSafariCustom()
+                                .open(url: WebUri(widget.sources[i].lien));
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      })),
+    );
+  }
+
+  /// Ouvre la source [index] à la place de celle en cours (même épisode).
+  Future<void> _changerSource(int index) async {
+    final ouvrir = widget.ouvrirSource;
+    if (ouvrir == null || _enchainement) return;
+    setState(() {
+      _enchainement = true;
+      _texteAttente = "Ouverture de ${widget.sources[index].site}…";
+    });
+    Route<void>? route;
+    try {
+      route = await ouvrir(index);
+    } catch (e) {
+      debugPrint("[Lecture] source impossible à ouvrir : $e");
+    }
+    if (!mounted) return;
+    if (route != null) {
+      Navigator.of(context).pushReplacement(route);
+    } else {
+      setState(() => _enchainement = false);
+      _signaler("Cette source n'a pas pu être ouverte.");
+    }
+  }
+
+  /// ‹ (-1) ou › (+1) : la feuille de lecture cherche l'épisode voisin. Même
+  /// source trouvée : cet écran est remplacé ; sinon il se ferme et la feuille,
+  /// dessous, propose les sources du nouvel épisode.
+  Future<void> _enchainer(int sens) async {
+    final enchainer = widget.enchainer;
+    if (enchainer == null || _enchainement) return;
+    setState(() {
+      _enchainement = true;
+      _texteAttente = "Recherche de l'épisode sur $_siteMemoire…";
+    });
+    Route<void>? suivante;
+    try {
+      suivante = await enchainer(sens);
+    } catch (e) {
+      debugPrint("[Lecture] épisode voisin impossible : $e");
+    }
+    if (!mounted) return; // écran quitté pendant la recherche
+    if (suivante != null) {
+      Navigator.of(context).pushReplacement(suivante);
+    } else {
+      Navigator.of(context).pop();
+    }
   }
 
   bool _estSurLeSite(Uri? url) {
     if (url == null) return false;
     final String host = url.host;
-    return host == _domaineAutorise || host.endsWith(".$_domaineAutorise");
+    return host == _domaineAutorise ||
+        host.endsWith(".$_domaineAutorise") ||
+        _nom(host) == _nomDuSite;
   }
 
   /// Bloque les redirections publicitaires de la page principale
@@ -91,6 +602,11 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     if (_estSurLeSite(url)) return NavigationActionPolicy.ALLOW;
 
     debugPrint("[Lecture] redirection bloquée vers ${url?.host}");
+    // Avant le premier chargement, un blocage laisse un écran noir : on le
+    // dit, et on propose le navigateur. Après, c'est une pub : on se tait.
+    if (!_pageChargee) {
+      _signaler("Le site a voulu aller sur ${url?.host} : bloqué.");
+    }
     return NavigationActionPolicy.CANCEL;
   }
 
@@ -98,6 +614,16 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// et on ne quitte l'écran que lorsqu'il est vide.
   Future<void> _gererRetour() async {
     final InAppWebViewController? controller = _webViewController;
+    if (_pleinEcran && controller != null) {
+      // Retour sort du plein écran du lecteur, sans quitter l'écran.
+      try {
+        await controller.evaluateJavascript(
+            source: "document.fullscreenElement && document.exitFullscreen();");
+      } catch (e) {
+        debugPrint("[Lecture] sortie du plein écran impossible : $e");
+      }
+      return;
+    }
     if (controller != null && await controller.canGoBack()) {
       await controller.goBack();
       return;
@@ -151,20 +677,11 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false, // le bouton Retour est géré par _gererRetour
-      onPopInvokedWithResult: (bool didPop, Object? result) {
-        if (!didPop) _gererRetour();
-      },
-      child: Scaffold(
-          appBar: AppBar(
-              title: Center(
-            child:
-                Text(textAlign: TextAlign.center, "Visionnage sur $nameSite"),
-          )),
-          body: InAppWebView(
+  /// La WebView, sous une clé globale : elle survit aux changements de mise
+  /// en page (cinéma / page complète, portrait / paysage) sans recharger.
+  Widget _webView() => KeyedSubtree(
+        key: _cleWebView,
+        child: InAppWebView(
               initialSettings: InAppWebViewSettings(
                 javaScriptEnabled: true,
                 // Les pop-ups sont la 1re source de pubs : on les refuse.
@@ -173,18 +690,477 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                 useShouldOverrideUrlLoading: true,
                 mediaPlaybackRequiresUserGesture: false,
                 contentBlockers: _bloqueursPub,
+                // le bouton plein écran des lecteurs (dans leurs iframes)
+                iframeAllowFullscreen: true,
               ),
+              initialUserScripts: _scripts(),
+              onProgressChanged: (controller, progression) {
+                if (mounted) setState(() => _progression = progression / 100);
+              },
+              onEnterFullscreen: (controller) => _entrerPleinEcran(),
+              onExitFullscreen: (controller) => _sortirPleinEcran(),
               onWebViewCreated: (controller) {
                 _webViewController = controller;
+                controller.addJavaScriptHandler(
+                    handlerName: ScriptsCinema.canal,
+                    callback: (args) {
+                      _recevoirCinema(args.isEmpty ? null : args.first);
+                      return null;
+                    });
               },
               shouldOverrideUrlLoading: _filtrerNavigation,
+              onReceivedError: (controller, request, error) {
+                if (request.isForMainFrame ?? true) _echecPagePrincipale(error);
+              },
+              onReceivedHttpError: (controller, request, reponse) {
+                if (request.isForMainFrame ?? true) {
+                  _signalerErreurHttpPlusTard("Le site a répondu "
+                      "${reponse.statusCode} (${request.url.host}).");
+                }
+              },
+              onLoadStart: (controller, url) {
+                _echecNavigation = false;
+                _nouvelleNavigation();
+                // nouvelle page : le script cherche à nouveau son lecteur
+                if (_cinema && mounted) setState(() => _etatCinema = null);
+              },
               onLoadStop: (controller, url) async {
+                // page d'erreur de la WebView : rien de chargé, rien à sélectionner
+                if (_echecNavigation) return;
+                debugPrint("[Lecture] page chargée : $url");
+                _pageChargee = true;
+                if (_cinema && _etatCinema == null) _attendreCinema();
                 await Future.delayed(const Duration(milliseconds: 100));
                 if (!mounted) return; // écran quitté pendant l'attente
                 await _selectEpisodeIfNeeded();
               },
               initialUrlRequest:
-                  URLRequest(url: WebUri(widget.UrlSiteVideo)))),
+                  URLRequest(url: WebUri(widget.UrlSiteVideo))),
+      );
+
+  /// Pendant la recherche du lecteur, cet écran couvre la WebView (pas
+  /// d'éclair du site complet). La page, elle, reste visible pour le moteur :
+  /// un lecteur chargé dans une page masquée en CSS reste figé.
+  Widget _attenteLecteur(TextTheme tt) => ColoredBox(
+        color: Colors.black,
+        child: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const SizedBox(
+                width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+            const SizedBox(height: 10),
+            Text("Recherche du lecteur…",
+                style: tt.bodySmall?.copyWith(color: Colors.white70)),
+          ]),
+        ),
+      );
+
+  /// Une action du panneau : icône au-dessus du libellé.
+  Widget _action(ColorScheme cs, TextTheme tt, IconData icone, String libelle,
+          VoidCallback? appui, {bool active = false}) =>
+      Expanded(
+        child: Material(
+          color: active ? cs.primaryContainer : cs.surfaceContainer,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: appui,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 68),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(icone, size: 20),
+                  const SizedBox(height: 6),
+                  Text(libelle,
+                      textAlign: TextAlign.center,
+                      style: tt.labelMedium?.copyWith(fontWeight: FontWeight.w500)),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  /// Sous le lecteur (mode cinéma, portrait) : les lecteurs du site, les
+  /// actions, l'aide « ne démarre pas » et l'épisode suivant.
+  Widget _panneau(ColorScheme cs, TextTheme tt) {
+    final List<LecteurSite> lecteurs = _etatCinema?.lecteurs ?? const [];
+    final int? suivant = lecteurSuivant(lecteurs);
+    final String? libelleSuivant = suivant == null
+        ? null
+        : lecteurs.firstWhere((l) => l.index == suivant).libelle;
+    final TextStyle? titre =
+        tt.titleSmall?.copyWith(fontFamily: policeTitres, fontWeight: FontWeight.w800);
+    final TextStyle? note = tt.bodySmall?.copyWith(color: cs.onSurfaceVariant);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      children: [
+        if (lecteurs.isNotEmpty) ...[
+          Text("Lecteurs du site", style: titre),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final l in lecteurs)
+              ChoiceChip(
+                label: Text(l.libelle),
+                selected: l.actif,
+                onSelected: (_) => _choisirLecteur(l.index),
+              ),
+          ]),
+          const SizedBox(height: 6),
+          Text("Repris des boutons de la page : toucher un lecteur appuie sur le bouton du site.",
+              style: note),
+          if (_noteRetenu != null) ...[
+            const SizedBox(height: 6),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.check_rounded, size: 16, color: cs.tertiary),
+              const SizedBox(width: 6),
+              Expanded(child: Text(_noteRetenu!, style: note)),
+            ]),
+          ],
+          const SizedBox(height: 14),
+        ],
+        Row(children: [
+          _action(cs, tt, Icons.web_asset_rounded, "Page complète", () => _pageComplete()),
+          const SizedBox(width: 8),
+          _action(cs, tt, Icons.swap_horiz_rounded, "Autre source", _autreSource),
+          const SizedBox(width: 8),
+          _action(cs, tt, Icons.open_in_new_rounded, "Navigateur", _ouvrirDansLeNavigateur),
+        ]),
+        const SizedBox(height: 14),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(48),
+            alignment: Alignment.centerLeft,
+            foregroundColor: cs.tertiary,
+            side: BorderSide(color: cs.outlineVariant),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          onPressed: () => setState(() => _aide = !_aide),
+          icon: const Icon(Icons.help_outline_rounded, size: 18),
+          label: const Text("Le lecteur ne démarre pas ?"),
+        ),
+        if (_aide) ...[
+          const SizedBox(height: 10),
+          Card(
+            margin: EdgeInsets.zero,
+            color: cs.surfaceContainerHigh,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text("L'appli ne voit pas l'intérieur du lecteur : choisis la suite.",
+                    style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+                const SizedBox(height: 12),
+                if (suivant != null) ...[
+                  FilledButton.icon(
+                    onPressed: () => _choisirLecteur(suivant),
+                    icon: const Icon(Icons.skip_next_rounded),
+                    label: Text("Essayer $libelleSuivant"),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                FilledButton.tonalIcon(
+                  onPressed: _autreSource,
+                  icon: const Icon(Icons.swap_horiz_rounded),
+                  label: const Text("Autre source"),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.tonalIcon(
+                  onPressed: () => _pageComplete(),
+                  icon: const Icon(Icons.web_asset_rounded),
+                  label: const Text("Afficher la page complète"),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.tonalIcon(
+                  onPressed: _ouvrirDansLeNavigateur,
+                  icon: const Icon(Icons.open_in_new_rounded),
+                  label: const Text("Ouvrir dans le navigateur"),
+                ),
+              ]),
+            ),
+          ),
+        ],
+        if (widget.enchainer != null && widget.aSuivant && widget.enTete?.episode != null) ...[
+          const SizedBox(height: 14),
+          Material(
+            color: cs.surfaceContainer,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: _enchainement ? null : () => _enchainer(1),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                        color: cs.primaryContainer, borderRadius: BorderRadius.circular(12)),
+                    child: Icon(Icons.skip_next_rounded, color: cs.onPrimaryContainer),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text("À SUIVRE", style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
+                      Text("Épisode suivant", style: tt.titleSmall),
+                      Text("Même source · ${widget.enTete!.site}", style: note),
+                    ]),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: cs.primary),
+                ]),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Paysage (mode cinéma) : un bandeau en haut (retour, titre, ‹ ›) et un
+  /// en bas (lecteurs du site, autre source), par-dessus la vidéo.
+  Widget _commandesPaysage(ColorScheme cs, TextTheme tt) {
+    final List<LecteurSite> lecteurs = _etatCinema?.lecteurs ?? const [];
+    final EnTeteLecture? e = widget.enTete;
+    final bool fleches = widget.enchainer != null && e?.episode != null;
+    const Color fond = Color(0xB80F1015);
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Container(
+          color: fond,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Row(children: [
+            IconButton(
+              tooltip: "Retour",
+              icon: const Icon(Icons.arrow_back),
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+            Expanded(
+              child: Text(
+                e == null
+                    ? nameSite
+                    : "${e.titre}${e.episode == null ? '' : '  ·  ${e.episode}'}  ·  ${e.site}",
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            if (fleches) ...[
+              IconButton(
+                tooltip: "Épisode précédent",
+                icon: const Icon(Icons.skip_previous_rounded),
+                onPressed: widget.aPrecedent && !_enchainement ? () => _enchainer(-1) : null,
+              ),
+              IconButton(
+                tooltip: "Épisode suivant",
+                icon: const Icon(Icons.skip_next_rounded),
+                onPressed: widget.aSuivant && !_enchainement ? () => _enchainer(1) : null,
+              ),
+            ],
+          ]),
+        ),
+        Container(
+          color: fond,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              for (final l in lecteurs) ...[
+                ChoiceChip(
+                  label: Text(l.libelle),
+                  selected: l.actif,
+                  onSelected: (_) => _choisirLecteur(l.index),
+                ),
+                const SizedBox(width: 8),
+              ],
+              TextButton.icon(
+                onPressed: _autreSource,
+                icon: const Icon(Icons.swap_horiz_rounded),
+                label: const Text("Autre source"),
+              ),
+            ]),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Titre de la barre : « Frieren », puis « S1·É3 · JustStream [VF] ».
+  Widget _titre(ColorScheme cs, TextTheme tt) {
+    final EnTeteLecture? e = widget.enTete;
+    if (e == null) return Text("Visionnage sur $nameSite");
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(e.titre,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 2),
+        Wrap(
+          spacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (e.episode != null)
+              Text(e.episode!,
+                  style: tt.labelMedium?.copyWith(
+                      fontFamily: policeTitres,
+                      fontWeight: FontWeight.w800,
+                      color: cs.primary)),
+            Text(e.site,
+                style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+            if (e.langues.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                    border: Border.all(color: cs.outline),
+                    borderRadius: BorderRadius.circular(6)),
+                child: Text(e.langues.join('/'),
+                    style: tt.labelSmall?.copyWith(fontWeight: FontWeight.w700)),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool paysage =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    _suivreOrientation(paysage);
+    final bool fleches = widget.enchainer != null && widget.enTete?.episode != null;
+
+    // Écran de lecture toujours sombre, quel que soit le thème de l'appli :
+    // la convention des lecteurs vidéo.
+    return Theme(
+      data: darkMode,
+      child: Builder(builder: (context) {
+        final ColorScheme cs = Theme.of(context).colorScheme;
+        final TextTheme tt = Theme.of(context).textTheme;
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.light,
+          child: PopScope(
+      canPop: false, // le bouton Retour est géré par _gererRetour
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (!didPop) _gererRetour();
+      },
+      child: Scaffold(
+          appBar: paysage
+              ? null
+              : AppBar(
+                  titleSpacing: 0,
+                  title: _titre(cs, tt),
+                  actions: [
+                    if (fleches) ...[
+                      IconButton(
+                        tooltip: "Épisode précédent",
+                        icon: const Icon(Icons.skip_previous_rounded),
+                        onPressed: widget.aPrecedent && !_enchainement
+                            ? () => _enchainer(-1)
+                            : null,
+                      ),
+                      IconButton(
+                        tooltip: "Épisode suivant",
+                        icon: const Icon(Icons.skip_next_rounded),
+                        onPressed: widget.aSuivant && !_enchainement
+                            ? () => _enchainer(1)
+                            : null,
+                      ),
+                    ],
+                    IconButton(
+                      tooltip: "Ouvrir dans le navigateur",
+                      icon: const Icon(Icons.open_in_browser),
+                      onPressed: _ouvrirDansLeNavigateur,
+                    ),
+                  ],
+                ),
+          floatingActionButton: !_cinema && !paysage
+              ? FloatingActionButton.extended(
+                  onPressed: _modeCinema,
+                  icon: const Icon(Icons.smart_display_rounded),
+                  label: Text(_introuvable ? "Réessayer le mode cinéma" : "Mode cinéma"),
+                )
+              : null,
+          body: Column(children: [
+            if (_enchainement)
+              Container(
+                width: double.infinity,
+                color: cs.surfaceContainerHigh,
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: Text(_texteAttente, style: tt.bodyMedium),
+              ),
+            if (_enchainement)
+              const LinearProgressIndicator(minHeight: 2)
+            else if (_progression < 1)
+              LinearProgressIndicator(
+                  minHeight: 2, value: _progression == 0 ? null : _progression),
+            if (_probleme != null && !paysage)
+              MaterialBanner(
+                leading: const Icon(Icons.warning_amber_rounded),
+                content: Text("$_probleme\nLa page peut rester noire ici : "
+                    "le navigateur, lui, l'ouvre en général."),
+                actions: [
+                  TextButton(
+                      onPressed: () => setState(() => _probleme = null),
+                      child: const Text("Fermer")),
+                  FilledButton(
+                      onPressed: _ouvrirDansLeNavigateur,
+                      child: const Text("Ouvrir dans le navigateur")),
+                ],
+              ),
+            if (_introuvable && !paysage)
+              Container(
+                width: double.infinity,
+                color: cs.tertiaryContainer,
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: Text(
+                    "Lecteur introuvable sur cette page : elle s'affiche en entier. "
+                    "Les redirections pub restent bloquées.",
+                    style: tt.bodyMedium?.copyWith(color: cs.onTertiaryContainer)),
+              ),
+            Expanded(
+              child: LayoutBuilder(builder: (context, contraintes) {
+                final bool panneau = _cinema && !paysage;
+                // Mode cinéma en portrait : le lecteur en 16:9, le panneau dessous.
+                final double hauteur = panneau
+                    ? math.min(contraintes.maxWidth * 9 / 16, contraintes.maxHeight)
+                    : contraintes.maxHeight;
+                return Column(children: [
+                  SizedBox(
+                    width: double.infinity,
+                    height: hauteur,
+                    // Listener : voit les touchers sans les prendre au lecteur
+                    child: Listener(
+                      behavior: HitTestBehavior.translucent,
+                      onPointerDown: (_) => _montrerCommandes(),
+                      child: Stack(children: [
+                        Positioned.fill(child: _webView()),
+                        if (_cinema && _etatCinema == null)
+                          Positioned.fill(child: _attenteLecteur(tt)),
+                        if (paysage && _cinema && _etatCinema?.trouve == true)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              ignoring: !_commandes,
+                              child: AnimatedOpacity(
+                                opacity: _commandes ? 1 : 0,
+                                duration: const Duration(milliseconds: 200),
+                                child: _commandesPaysage(cs, tt),
+                              ),
+                            ),
+                          ),
+                      ]),
+                    ),
+                  ),
+                  if (panneau) Expanded(child: _panneau(cs, tt)),
+                ]);
+              }),
+            ),
+          ])),
+          ),
+        );
+      }),
     );
   }
 }

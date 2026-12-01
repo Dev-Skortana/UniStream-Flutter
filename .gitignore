@@ -57,3 +57,6 @@ config.json
 
 # Copies de sauvegarde locales
 /_sauvegarde_*/
+
+# Chemins locaux des packages UniStream (propres à chaque poste)
+pubspec_overrides.yaml

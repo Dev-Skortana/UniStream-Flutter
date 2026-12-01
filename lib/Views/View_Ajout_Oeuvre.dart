@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:unistream/Views/Templates/Bouton_Theme.dart';
+import 'package:unistream/Views/Templates/Rangee_Puces.dart';
 import 'package:gathering_datas_videos_from_web/gathering_datas_videos_from_web.dart';
 import 'package:unistream/Models/Ajout_Oeuvre.dart';
 import 'package:unistream/ViewModels/ViewModel_Ajout_Oeuvre.dart';
@@ -58,7 +60,10 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Ajouter depuis le serveur · v4.4')), // marqueur de version
+      appBar: AppBar(
+        title: const Text('Ajouter depuis le serveur · v4.5'),
+        actions: const [BoutonTheme()],
+      ), // marqueur de version
       body: FutureBuilder<ViewmodelAjoutOeuvre>(
         future: _viewmodel,
         builder: (context, snapshot) {
@@ -123,16 +128,17 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
                       }),
             ),
           ),
-          const SizedBox(height: 8),
-          _filtres(vm, occupe),
         ]),
       ),
+      const SizedBox(height: 4),
+      // bord à bord, comme dans la Bibliothèque : la rangée défile sous les marges
+      _filtres(vm, occupe),
       SizedBox(height: 4, child: vm.chercheEnCours.value ? const LinearProgressIndicator() : null),
       if (vm.erreur.value != null)
         ListTile(
             dense: true,
-            leading: const Icon(Icons.error_outline, color: Colors.red),
-            title: Text(vm.erreur.value!, style: const TextStyle(color: Colors.red))),
+            leading: Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error),
+            title: Text(vm.erreur.value!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
       if (occupe) ListTile(dense: true, leading: const CircularProgressIndicator(), title: Text(vm.etape.value ?? '')),
       if (a != null)
         Expanded(child: ListView(padding: const EdgeInsets.all(16), children: [_apercu(context, vm, a, occupe)]))
@@ -158,19 +164,35 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
     ]);
   }
 
-  /// Deux filtres seulement, sur des données fiables : la langue et la famille.
-  /// (La catégorie Film/Série est souvent inconnue avant lecture de la fiche : la filtrer cacherait des films.)
+  /// Langue │ format │ famille, sur une rangée qui défile, comme dans la
+  /// Bibliothèque. Dès qu'un filtre est actif, « n filtres ✕ » s'affiche en
+  /// tête : visible même si les puces cochées sont hors de l'écran.
+  /// Une langue ou une catégorie inconnue reste affichée (voir FiltresAjout).
   Widget _filtres(ViewmodelAjoutOeuvre vm, bool occupe) {
     final f = vm.filtres.value;
+    final int n = f.langues.length + f.categories.length + f.familles.length;
     Widget puce(String libelle, bool choisi, VoidCallback action) => FilterChip(
-        label: Text(libelle), selected: choisi, visualDensity: VisualDensity.compact, onSelected: occupe ? null : (_) => action());
-    return Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        label: Text(libelle), selected: choisi, onSelected: occupe ? null : (_) => action());
+    return RangeePuces(children: [
+      if (n > 0)
+        InputChip(
+          label: Text(n == 1 ? '1 filtre' : '$n filtres'),
+          onDeleted: occupe ? null : vm.effacerFiltres,
+          deleteButtonTooltipMessage: 'Retirer les filtres',
+          shape: const StadiumBorder(),
+          backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+          side: BorderSide.none,
+        ),
       puce('VF', f.langues.contains('vf'), () => vm.basculerLangue('vf')),
       puce('VOSTFR', f.langues.contains('vostfr'), () => vm.basculerLangue('vostfr')),
-      const SizedBox(width: 8),
+      const SeparateurPuces(),
+      puce('Séries', f.categories.contains('Serie'), () => vm.basculerCategorie('Serie')),
+      puce('Films', f.categories.contains('Film'), () => vm.basculerCategorie('Film')),
+      const SeparateurPuces(),
       puce('Anime', f.familles.contains('Anime'), () => vm.basculerFamille('Anime')),
       puce('Drama', f.familles.contains('Drama'), () => vm.basculerFamille('Drama')),
-      if (f.actifs) TextButton(onPressed: occupe ? null : vm.effacerFiltres, child: const Text('Effacer')),
+      puce(familleLiveAction, f.familles.contains(familleLiveAction),
+          () => vm.basculerFamille(familleLiveAction)),
     ]);
   }
 
@@ -228,17 +250,20 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(g.titreOeuvre, style: Theme.of(context).textTheme.titleSmall),
-            Text(g.famille.isEmpty ? 'famille ?' : g.famille, style: Theme.of(context).textTheme.bodySmall),
+            if (vm.titreTrouve(g) case final trouve?)
+              Text('trouvé : $trouve',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(fontStyle: FontStyle.italic)),
+            Text(familleAffichee(g.famille), style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 4),
             Wrap(spacing: 6, runSpacing: 4, children: [
               for (final v in g.versions)
                 vm.possedee(v)
                     ? Chip(
                         avatar: const Icon(Icons.check, size: 16),
-                        label: Text('${v.libelleLangues} · ${v.site}'),
+                        label: Text(vm.libelleVersion(v, g)),
                         visualDensity: VisualDensity.compact)
                     : ActionChip(
-                        label: Text('${v.libelleLangues} · ${v.site}'),
+                        label: Text(vm.libelleVersion(v, g)),
                         visualDensity: VisualDensity.compact,
                         tooltip: v.titre,
                         onPressed: occupe ? null : () => vm.choisir(v)),
