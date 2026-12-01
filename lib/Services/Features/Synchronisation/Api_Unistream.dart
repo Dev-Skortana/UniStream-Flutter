@@ -3,26 +3,43 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'Resolveur_Serveur.dart';
+
 /// Réglages de l'API UniStream, lus à la compilation depuis config.json
 /// (`flutter run --dart-define-from-file=config.json`), comme le jeton TMDB :
-///   `"UNISTREAM_API_URL": "http://192.168.1.80:8090",`
+///   `"UNISTREAM_API_URL": "http://192.168.1.80:8090",`                 (réseau de la maison)
+///   `"UNISTREAM_API_URL_DISTANT": "https://pi5.taile328eb.ts.net:8444",` (via Tailscale)
 ///   `"UNISTREAM_API_CLE": "(contenu de serveur/api_cle.txt sur le Pi)"`
 class ApiUnistreamConfig {
   static const String url = String.fromEnvironment('UNISTREAM_API_URL');
+  static const String urlDistant = String.fromEnvironment('UNISTREAM_API_URL_DISTANT');
   static const String cle = String.fromEnvironment('UNISTREAM_API_CLE');
 
-  static bool get configuree => url.isNotEmpty && cle.isNotEmpty;
+  /// Adresses à essayer, par ordre de priorité : la locale d'abord.
+  static List<String> get candidats => [url, urlDistant].where((u) => u.isNotEmpty).toList();
+
+  static bool get configuree => candidats.isNotEmpty && cle.isNotEmpty;
 
   /// Ligne lisible pour la trace [Config] du démarrage. La clé n'est jamais
   /// écrite, seulement sa présence.
-  static String resume({String url = ApiUnistreamConfig.url, String cle = ApiUnistreamConfig.cle}) {
-    if (url.isEmpty && cle.isEmpty) {
+  static String resume({
+    String url = ApiUnistreamConfig.url,
+    String urlDistant = ApiUnistreamConfig.urlDistant,
+    String cle = ApiUnistreamConfig.cle,
+  }) {
+    if (url.isEmpty && urlDistant.isEmpty && cle.isEmpty) {
       return "serveur NON configuré : lancé sans --dart-define-from-file=config.json ? "
           "Liens et ajout passeront par le téléphone (lent, sans cache).";
     }
-    if (url.isEmpty) return "serveur NON configuré : UNISTREAM_API_URL manque dans config.json.";
+    if (url.isEmpty && urlDistant.isEmpty) {
+      return "serveur NON configuré : UNISTREAM_API_URL et UNISTREAM_API_URL_DISTANT manquent dans config.json.";
+    }
     if (cle.isEmpty) return "serveur NON configuré : UNISTREAM_API_CLE manque dans config.json.";
-    return "serveur $url (clé présente)";
+    final adresses = [
+      if (url.isNotEmpty) 'local $url',
+      if (urlDistant.isNotEmpty) 'Tailscale $urlDistant',
+    ].join(', puis ');
+    return "serveur $adresses (clé présente)";
   }
 }
 
@@ -38,14 +55,21 @@ class ApiUnistreamException implements Exception {
 
 /// Client de l'API de l'index (routes /v1). Aucune écriture dans la base de l'appli ici.
 class ApiUnistream {
+  /// Partagé par toutes les instances : une seule résolution, un seul cache.
+  static final ResolveurServeur _resolveurPartage =
+      ResolveurServeur(candidats: ApiUnistreamConfig.candidats);
+
   final http.Client _client;
-  final String _url;
+  final String? _urlFixe;
+  final ResolveurServeur _resolveur;
   final String _cle;
   static const Duration _delai = Duration(seconds: 30);
 
-  ApiUnistream({http.Client? client, String? url, String? cle})
+  /// [url] : adresse fixe, sans résolution (tests). [resolveur] : à injecter dans les tests.
+  ApiUnistream({http.Client? client, String? url, String? cle, ResolveurServeur? resolveur})
       : _client = client ?? http.Client(),
-        _url = (url ?? ApiUnistreamConfig.url).replaceAll(RegExp(r'/+$'), ''),
+        _urlFixe = url?.replaceAll(RegExp(r'/+$'), ''),
+        _resolveur = resolveur ?? _resolveurPartage,
         _cle = cle ?? ApiUnistreamConfig.cle;
 
   Map<String, String> get _entetes => {
@@ -55,11 +79,16 @@ class ApiUnistream {
       };
 
   Future<dynamic> _envoyer(String methode, String chemin, [Object? corps, Duration delai = _delai]) async {
-    if (_url.isEmpty || _cle.isEmpty) {
+    if (_cle.isEmpty || (_urlFixe == null && _resolveur.candidats.isEmpty)) {
       throw ApiUnistreamException(
           "API UniStream non configurée (UNISTREAM_API_URL / UNISTREAM_API_CLE dans config.json)");
     }
-    final uri = Uri.parse('$_url$chemin');
+    final base = _urlFixe ?? await _resolveur.url();
+    if (base == null) {
+      throw ApiUnistreamException(
+          "Serveur UniStream injoignable : ni le réseau de la maison ni Tailscale ne répondent.");
+    }
+    final uri = Uri.parse('$base$chemin');
     late http.Response rep;
     try {
       rep = await (methode == 'GET'
@@ -67,8 +96,10 @@ class ApiUnistream {
               : _client.post(uri, headers: _entetes, body: jsonEncode(corps)))
           .timeout(delai);
     } on TimeoutException {
-      throw ApiUnistreamException("Le serveur UniStream ne répond pas (délai dépassé) : êtes-vous sur le réseau de la maison ?");
+      _resolveur.invalider(); // le réseau a peut-être changé : nouvelle résolution au prochain appel
+      throw ApiUnistreamException("Le serveur UniStream ne répond pas (délai dépassé).");
     } catch (e) {
+      _resolveur.invalider();
       throw ApiUnistreamException("Serveur UniStream injoignable ($e)");
     }
     if (rep.statusCode == 401) {
@@ -85,7 +116,7 @@ class ApiUnistream {
     return jsonDecode(utf8.decode(rep.bodyBytes));
   }
 
-  /// [delai] court pour savoir vite si le serveur est là (hors de la maison : non).
+  /// [delai] court pour savoir vite si le serveur est là. La résolution (≤ 2 s) passe avant.
   Future<bool> sante({Duration delai = _delai}) async {
     try {
       final r = await _envoyer('GET', '/v1/sante', null, delai);
@@ -95,31 +126,25 @@ class ApiUnistream {
     }
   }
 
-  /// Fiches de l'index dont le titre ressemble à [q] (une fiche = une version : site + langue), les meilleures
-  /// d'abord. `total` > nombre de résultats : la liste est tronquée (les correspondances partielles en premier).
+  // ── Le reste est inchangé ──────────────────────────────────────────────
+
   Future<({List<dynamic> resultats, int total})> rechercher(String q, {int limite = 200}) async {
     final r = await _envoyer('GET', '/v1/rechercher?${Uri(queryParameters: {'q': q, 'limite': '$limite'}).query}');
     final resultats = r['resultats'] as List;
     return (resultats: resultats, total: (r['total'] as num?)?.toInt() ?? resultats.length);
   }
 
-  /// Fiches apparues sur les sites ces [jours] derniers jours, la plus récente d'abord.
   Future<List<dynamic>> nouveautes({int jours = 7, int limite = 100}) async {
     final r = await _envoyer('GET', '/v1/nouveautes?jours=$jours&limite=$limite');
     return r['resultats'] as List;
   }
 
-  /// Détails d'une fiche. Cache du serveur s'il a moins de [ageMaxH] heures, sinon lecture du site :
-  /// plusieurs secondes (une page par saison), d'où un délai plus long que les autres appels.
   Future<Map<String, dynamic>> details(String urlFiche, {String? idSite, double ageMaxH = 168}) async {
     final q = Uri(queryParameters: {'url': urlFiche, if (idSite != null) 'site': idSite, 'age_max_h': '$ageMaxH'}).query;
     return (await _envoyer('GET', '/v1/fiches/details?$q', null, const Duration(seconds: 150)) as Map)
         .cast<String, dynamic>();
   }
 
-  /// Liens de lecture d'un épisode sur chaque site de l'œuvre (saison 0 et épisode 0 : film).
-  /// [cleReference] : la fiche reliée au titre (traduction des saisons, langue en tête).
-  /// Premier appel pour une œuvre : le serveur lit les sites (jusqu'à ~40 s) ; ensuite, son cache répond.
   Future<Map<String, dynamic>> liens(int idOeuvre,
       {required int saison, required int episode, String? cleReference}) async {
     final q = Uri(queryParameters: {
@@ -131,7 +156,6 @@ class ApiUnistream {
         .cast<String, dynamic>();
   }
 
-  /// titres : [{titre, familles: [Anime|Drama], categorie: Film|Serie, affiche}]
   Future<Map<String, dynamic>> rapprocher(List<Map<String, dynamic>> titres) async {
     final sures = <dynamic>[], aValider = <dynamic>[];
     for (var i = 0; i < titres.length; i += 1000) {
@@ -143,7 +167,6 @@ class ApiUnistream {
     return {'sures': sures, 'a_valider': aValider};
   }
 
-  /// elements : [{id_oeuvre, cle_fiche}] → réponse de /v1/sync (cache du serveur, jamais d'attente des sites)
   Future<Map<String, dynamic>> sync(List<Map<String, dynamic>> elements) async {
     final out = <dynamic>[];
     var enFile = 0;
