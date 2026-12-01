@@ -171,4 +171,41 @@ void main() {
       expect(g.map((x) => x.idOeuvre), [9, 4]);
     });
   });
+
+  group('recherche par œuvre (fiches sœurs)', () {
+    VersionTrouvee f(String cle, String titre, {bool soeur = false, String site = 'Vostfree'}) =>
+        VersionTrouvee.depuisJson({
+          'cle': cle, 'id_site': 's', 'site': site, 'url_fiche': 'u', 'titre': titre,
+          'titre_oeuvre': 'Shingeki no Kyojin', 'oeuvre_id': 5097, 'famille': 'Anime', 'langues': ['VF'],
+          'score': 90, 'correspondance': 'mot', if (soeur) 'par_oeuvre': true,
+        });
+    final versions = [
+      f('a', "L'attaque des Titans Saison 1 FRENCH"),
+      f('b', "L'attaque des Titans Saison 2 FRENCH"),
+      f('c', 'Shingeki no Kyojin', soeur: true, site: 'Anime-sama'),
+    ];
+    final g = ConvertisseurAjout.regrouper(versions).single;
+
+    test('une seule œuvre, au titre de l\'œuvre, avec ses trois fiches', () {
+      expect(g.titreOeuvre, 'Shingeki no Kyojin');
+      expect(g.versions.length, 3);
+      expect(g.versions.where((v) => v.parOeuvre).single.site, 'Anime-sama');
+      expect(g.partielle, isFalse);
+    });
+
+    test('« trouvé : … » seulement si le titre trouvé diffère de celui de l\'œuvre', () {
+      expect(ConvertisseurAjout.titreTrouve(g), "L'attaque des Titans Saison 1 FRENCH");
+      final direct = ConvertisseurAjout.regrouper([f('c', 'Shingeki no Kyojin (VF)')]).single;
+      expect(ConvertisseurAjout.titreTrouve(direct), isNull);
+    });
+
+    test('deux puces identiques sont départagées par la saison', () {
+      // List.sort n'est pas stable : l'ordre des deux puces Vostfree n'est pas garanti, leurs libellés si
+      expect([for (final v in g.versions) ConvertisseurAjout.libelleVersion(v, g.versions)],
+          unorderedEquals(['VF · Anime-sama', 'VF · Vostfree · S1', 'VF · Vostfree · S2']));
+      final sansSaison = [f('x', 'Truc'), f('y', 'Truc bis')];
+      expect([for (final v in sansSaison) ConvertisseurAjout.libelleVersion(v, sansSaison)],
+          ['VF · Vostfree · 1', 'VF · Vostfree · 2']);
+    });
+  });
 }

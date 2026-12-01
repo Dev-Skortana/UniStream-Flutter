@@ -32,6 +32,28 @@ class ConvertisseurAjout {
     return groupes;
   }
 
+  /// Titre par lequel l'œuvre a été trouvée, s'il diffère de son titre (« trouvé : L'attaque des Titans Saison 1 »
+  /// sous « Shingeki no Kyojin ») ; null s'il n'y a rien à préciser.
+  static String? titreTrouve(GroupeOeuvre g) {
+    final trouvee = g.versions.where((v) => !v.parOeuvre).firstOrNull;
+    if (trouvee == null) return null;
+    final oeuvre = g.titreOeuvre.toLowerCase().trim();
+    return trouvee.titre.toLowerCase().trim().startsWith(oeuvre) ? null : trouvee.titre;
+  }
+
+  static final _saison = RegExp(r'(?:saison|season)\s*0*(\d{1,2})|\bs0*(\d{1,2})\b', caseSensitive: false);
+
+  /// Libellé d'une puce : « VF · Vostfree ». Deux puces identiques dans une même œuvre (une fiche par saison)
+  /// sont départagées par la saison lue dans le titre (« · S2 »), sinon par leur rang (« · 2 »).
+  static String libelleVersion(VersionTrouvee v, List<VersionTrouvee> versions) {
+    String base(VersionTrouvee x) => '${x.libelleLangues} · ${x.site}';
+    final memes = versions.where((x) => base(x) == base(v)).toList();
+    if (memes.length < 2) return base(v);
+    final m = _saison.firstMatch(v.titre);
+    final saison = m == null ? null : (m.group(1) ?? m.group(2));
+    return '${base(v)} · ${saison != null ? 'S$saison' : memes.indexOf(v) + 1}';
+  }
+
   /// Cette version précise est-elle déjà dans la bibliothèque ?
   static bool possedee(VersionTrouvee v, EtatBibliotheque b) => b.cles.contains(v.cle) || b.titres.contains(v.titre);
 

@@ -54,6 +54,8 @@ class ViewmodelAjoutOeuvre {
       ConvertisseurAjout.repartir(groupes.value, bibliotheque.value, filtres.value);
 
   bool possedee(VersionTrouvee v) => ConvertisseurAjout.possedee(v, bibliotheque.value);
+  String? titreTrouve(GroupeOeuvre g) => ConvertisseurAjout.titreTrouve(g);
+  String libelleVersion(VersionTrouvee v, GroupeOeuvre g) => ConvertisseurAjout.libelleVersion(v, g.versions);
 
   void basculerLangue(String l) => filtres.value = filtres.value.basculerLangue(l);
   void basculerFamille(String f) => filtres.value = filtres.value.basculerFamille(f);

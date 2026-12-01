@@ -250,6 +250,9 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(g.titreOeuvre, style: Theme.of(context).textTheme.titleSmall),
+            if (vm.titreTrouve(g) case final trouve?)
+              Text('trouvé : $trouve',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(fontStyle: FontStyle.italic)),
             Text(familleAffichee(g.famille), style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 4),
             Wrap(spacing: 6, runSpacing: 4, children: [
@@ -257,10 +260,10 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
                 vm.possedee(v)
                     ? Chip(
                         avatar: const Icon(Icons.check, size: 16),
-                        label: Text('${v.libelleLangues} · ${v.site}'),
+                        label: Text(vm.libelleVersion(v, g)),
                         visualDensity: VisualDensity.compact)
                     : ActionChip(
-                        label: Text('${v.libelleLangues} · ${v.site}'),
+                        label: Text(vm.libelleVersion(v, g)),
                         visualDensity: VisualDensity.compact,
                         tooltip: v.titre,
                         onPressed: occupe ? null : () => vm.choisir(v)),
