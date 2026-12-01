@@ -208,4 +208,15 @@ void main() {
           ['VF · Vostfree · 1', 'VF · Vostfree · 2']);
     });
   });
+
+  test('œuvre trouvée par un autre nom : « trouvé : Attack on Titan »', () {
+    final v = VersionTrouvee.depuisJson({
+      'cle': 'a', 'id_site': 's', 'site': 'Anime-sama', 'url_fiche': 'u', 'titre': 'Shingeki no Kyojin',
+      'titre_oeuvre': 'Shingeki no Kyojin', 'oeuvre_id': 5097, 'famille': 'Anime', 'langues': ['vostfr'],
+      'score': 89, 'correspondance': 'mot', 'par_oeuvre': true, 'trouve_par': 'Attack on Titan',
+    });
+    final g = ConvertisseurAjout.regrouper([v]).single;
+    expect(ConvertisseurAjout.titreTrouve(g), 'Attack on Titan');
+    expect(v.avecLangues(['vf']).trouvePar, 'Attack on Titan');
+  });
 }

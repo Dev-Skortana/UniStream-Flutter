@@ -18,6 +18,8 @@ class VersionTrouvee {
   /// Fiche « sœur » : son titre ne correspond pas à la recherche, elle vient avec son œuvre (après une fusion,
   /// « l'attaque des titans » ramène aussi la fiche Anime-sama « Shingeki no Kyojin »).
   final bool parOeuvre;
+  /// Autre nom de l'œuvre qui l'a fait trouver (« Attack on Titan ») quand aucune de ses fiches ne correspondait.
+  final String? trouvePar;
 
   VersionTrouvee({
     required this.cle,
@@ -34,6 +36,7 @@ class VersionTrouvee {
     required this.score,
     this.correspondance,
     this.parOeuvre = false,
+    this.trouvePar,
   });
 
   factory VersionTrouvee.depuisJson(Map<String, dynamic> j) => VersionTrouvee(
@@ -52,12 +55,13 @@ class VersionTrouvee {
         score: (j['score'] as num?)?.toInt() ?? 0,
         correspondance: j['correspondance'] as String?,
         parOeuvre: j['par_oeuvre'] == true,
+        trouvePar: j['trouve_par'] as String?,
       );
 
   VersionTrouvee avecLangues(List<String> l) => VersionTrouvee(
         cle: cle, idSite: idSite, site: site, urlFiche: urlFiche, titre: titre, titreOeuvre: titreOeuvre,
         idOeuvre: idOeuvre, famille: famille, categorie: categorie, langues: l, urlPoster: urlPoster, score: score,
-        correspondance: correspondance, parOeuvre: parOeuvre);
+        correspondance: correspondance, parOeuvre: parOeuvre, trouvePar: trouvePar);
 
   /// « VF », « VOSTFR », « VF · VOSTFR » ou « langue ? »
   String get libelleLangues => langues.isEmpty ? 'langue ?' : langues.map((l) => l.toUpperCase()).join(' · ');

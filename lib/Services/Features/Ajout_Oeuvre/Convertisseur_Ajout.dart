@@ -34,9 +34,10 @@ class ConvertisseurAjout {
 
   /// Titre par lequel l'œuvre a été trouvée, s'il diffère de son titre (« trouvé : L'attaque des Titans Saison 1 »
   /// sous « Shingeki no Kyojin ») ; null s'il n'y a rien à préciser.
+  /// Trouvée seulement par un autre nom (table des titres alternatifs) : c'est ce nom qui est montré.
   static String? titreTrouve(GroupeOeuvre g) {
     final trouvee = g.versions.where((v) => !v.parOeuvre).firstOrNull;
-    if (trouvee == null) return null;
+    if (trouvee == null) return g.versions.map((v) => v.trouvePar).whereType<String>().firstOrNull;
     final oeuvre = g.titreOeuvre.toLowerCase().trim();
     return trouvee.titre.toLowerCase().trim().startsWith(oeuvre) ? null : trouvee.titre;
   }
