@@ -20,6 +20,8 @@ class VersionTrouvee {
   final bool parOeuvre;
   /// Autre nom de l'œuvre qui l'a fait trouver (« Attack on Titan ») quand aucune de ses fiches ne correspondait.
   final String? trouvePar;
+  /// Format de l'œuvre (Film, Série, Film d'animation…), axe distinct de la famille ; null si inconnu.
+  final String? nature;
 
   VersionTrouvee({
     required this.cle,
@@ -37,6 +39,7 @@ class VersionTrouvee {
     this.correspondance,
     this.parOeuvre = false,
     this.trouvePar,
+    this.nature,
   });
 
   factory VersionTrouvee.depuisJson(Map<String, dynamic> j) => VersionTrouvee(
@@ -56,12 +59,13 @@ class VersionTrouvee {
         correspondance: j['correspondance'] as String?,
         parOeuvre: j['par_oeuvre'] == true,
         trouvePar: j['trouve_par'] as String?,
+        nature: j['nature'] as String?,
       );
 
   VersionTrouvee avecLangues(List<String> l) => VersionTrouvee(
         cle: cle, idSite: idSite, site: site, urlFiche: urlFiche, titre: titre, titreOeuvre: titreOeuvre,
         idOeuvre: idOeuvre, famille: famille, categorie: categorie, langues: l, urlPoster: urlPoster, score: score,
-        correspondance: correspondance, parOeuvre: parOeuvre, trouvePar: trouvePar);
+        correspondance: correspondance, parOeuvre: parOeuvre, trouvePar: trouvePar, nature: nature);
 
   /// « VF », « VOSTFR », « VF · VOSTFR » ou « langue ? »
   String get libelleLangues => langues.isEmpty ? 'langue ?' : langues.map((l) => l.toUpperCase()).join(' · ');
@@ -75,6 +79,7 @@ class GroupeOeuvre {
   final List<VersionTrouvee> versions;
   GroupeOeuvre(this.idOeuvre, this.titreOeuvre, this.famille, this.versions);
   int get meilleurScore => versions.map((v) => v.score).fold(0, (a, b) => a > b ? a : b);
+  String? get nature => versions.map((v) => v.nature).whereType<String>().firstOrNull;
 
   /// Trouvée seulement en milieu ou fin de mot (ou mots manquants) : affichée après les autres.
   bool get partielle => versions.every((v) => v.correspondance == 'partielle');
@@ -150,6 +155,13 @@ const String familleLiveAction = 'Live action';
 
 /// Famille telle que l'affichent et la filtrent l'écran d'ajout.
 String familleAffichee(String famille) => famille.isEmpty ? familleLiveAction : famille;
+
+/// Ligne affichée sous le titre : « Film d'animation » plutôt que « Live action » quand le serveur connaît le
+/// format ; « Anime · Film » pour une œuvre qui a les deux. Le FILTRE, lui, reste sur familleAffichee.
+String libelleFamille(String famille, String? nature) {
+  if (nature == null || nature.isEmpty) return familleAffichee(famille);
+  return famille.isEmpty ? nature : '$famille · $nature';
+}
 
 /// Filtres de l'écran d'ajout. Ensemble vide = pas de filtre ; plusieurs
 /// valeurs d'un même filtre = OU, filtres différents = ET.

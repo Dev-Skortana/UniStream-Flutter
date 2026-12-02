@@ -219,4 +219,16 @@ void main() {
     expect(ConvertisseurAjout.titreTrouve(g), 'Attack on Titan');
     expect(v.avecLangues(['vf']).trouvePar, 'Attack on Titan');
   });
+
+  test('nature : « Film d\'animation » au lieu de « Live action », le filtre ne change pas', () {
+    expect(libelleFamille('', "Film d'animation"), "Film d'animation");
+    expect(libelleFamille('', null), 'Live action');
+    expect(libelleFamille('Anime', 'Film'), 'Anime · Film');
+    expect(familleAffichee(''), 'Live action');
+    final v = VersionTrouvee.depuisJson({
+      'cle': 'k', 'id_site': 's', 'site': 'JustStream', 'url_fiche': 'u', 'titre': 'Megamind',
+      'titre_oeuvre': 'Megamind', 'oeuvre_id': 1, 'famille': '', 'langues': ['vf'], 'nature': "Film d'animation",
+    });
+    expect(ConvertisseurAjout.regrouper([v]).single.nature, "Film d'animation");
+  });
 }

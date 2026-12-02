@@ -61,7 +61,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Ajouter depuis le serveur · v4.5'),
+        title: const Text('Ajouter depuis le serveur · v4.6'),
         actions: const [BoutonTheme()],
       ), // marqueur de version
       body: FutureBuilder<ViewmodelAjoutOeuvre>(
@@ -253,7 +253,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
             if (vm.titreTrouve(g) case final trouve?)
               Text('trouvé : $trouve',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(fontStyle: FontStyle.italic)),
-            Text(familleAffichee(g.famille), style: Theme.of(context).textTheme.bodySmall),
+            Text(libelleFamille(g.famille, g.nature), style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 4),
             Wrap(spacing: 6, runSpacing: 4, children: [
               for (final v in g.versions)
