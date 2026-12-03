@@ -195,7 +195,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   final GlobalKey _cleWebView = GlobalKey();
 
   /// Régies publicitaires bloquées (mêmes motifs que Browser_Automation.dart).
-  static final List<ContentBlocker> _bloqueursPub = [
+  static const List<String> _motifsPub = [
     r".*\.cfd/.*",
     r".*\.qpon/.*",
     r".*\.cyou/.*",
@@ -203,7 +203,13 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     r".*doubleclick\.net/.*",
     r".*googlesyndication\.com/.*",
     r".*chagnougroalry\.net/.*",
-  ]
+  ];
+
+  /// Les mêmes motifs, pour le filtre de navigation (Linux).
+  static final List<RegExp> _expressionsPub =
+      _motifsPub.map(RegExp.new).toList();
+
+  static final List<ContentBlocker> _bloqueursPub = _motifsPub
       .map((motif) => ContentBlocker(
           trigger: ContentBlockerTrigger(urlFilter: motif),
           action: ContentBlockerAction(type: ContentBlockerActionType.BLOCK)))
@@ -686,11 +692,28 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     final Uri? url = action.request.url;
     final String scheme = url?.scheme ?? "";
 
+    // about:blank, data:, blob: : contenu de la page elle-même (iframe vide
+    // avant le lecteur, vidéo en mémoire), jamais une pub. Sur Linux, ces
+    // navigations passent par ce filtre ; les bloquer cassait les lecteurs.
+    if (scheme == "about" || scheme == "data" || scheme == "blob") {
+      return NavigationActionPolicy.ALLOW;
+    }
     // intent://, market://, tel:… : ouvrir une autre appli = toujours une pub
     if (scheme != "http" && scheme != "https") {
       debugPrint("[Lecture] bloqué (schéma $scheme) : $url");
       if (action.isForMainFrame) _derniereAnnulation = DateTime.now();
       return NavigationActionPolicy.CANCEL;
+    }
+    // Linux : la WebView annonce aussi les iframes des lecteurs (uqload,
+    // voe, Cloudflare…) comme page principale. Impossible de les distinguer
+    // des redirections : seules les régies connues sont bloquées.
+    if (!CapacitesPlateforme.cadreNavigationFiable) {
+      final String adresse = url?.toString() ?? "";
+      if (_expressionsPub.any((e) => e.hasMatch(adresse))) {
+        debugPrint("[Lecture] pub bloquée : ${url?.host}");
+        return NavigationActionPolicy.CANCEL;
+      }
+      return NavigationActionPolicy.ALLOW;
     }
     // Iframes (lecteurs vidéo hébergés ailleurs) : autorisées
     if (!action.isForMainFrame) return NavigationActionPolicy.ALLOW;

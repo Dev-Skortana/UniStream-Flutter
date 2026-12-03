@@ -42,6 +42,13 @@ class CapacitesPlateforme {
           _p == TargetPlatform.iOS ||
           _p == TargetPlatform.macOS);
 
+  /// La WebView indique si une navigation vise la page principale ou une
+  /// iframe (`NavigationAction.isForMainFrame`). Faux sur Linux (module WPE
+  /// en bêta) : les iframes des lecteurs y sont annoncées comme la page
+  /// principale, et notre filtre les bloquait.
+  static bool get cadreNavigationFiable =>
+      !kIsWeb && _p != TargetPlatform.linux;
+
   /// La fenêtre de l'appli peut passer en plein écran (window_manager).
   static bool get fenetre => bureau;
 }

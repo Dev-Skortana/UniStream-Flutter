@@ -12,6 +12,14 @@ void main() {
     expect(CapacitesPlateforme.ongletNavigateur, isTrue);
     expect(CapacitesPlateforme.fenetre, isFalse);
     expect(CapacitesPlateforme.bloqueursContenu, isTrue);
+    expect(CapacitesPlateforme.cadreNavigationFiable, isTrue);
+  });
+
+  test('Linux : la WebView ne distingue pas page principale et iframes', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    expect(CapacitesPlateforme.cadreNavigationFiable, isFalse);
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    expect(CapacitesPlateforme.cadreNavigationFiable, isTrue);
   });
 
   for (final p in [TargetPlatform.windows, TargetPlatform.linux]) {
