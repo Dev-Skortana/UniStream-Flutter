@@ -91,6 +91,11 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// suivie d'une erreur « connection was stopped » qui n'en est pas une.
   DateTime? _derniereAnnulation;
 
+  /// Linux : dernière page du site chargée, où revenir après une redirection
+  /// pub (le filtre de navigation ne peut pas l'empêcher, voir
+  /// CapacitesPlateforme.cadreNavigationFiable).
+  WebUri? _dernierePageSite;
+
   /// Domaines de secours pas encore essayés.
   late final List<String> _secoursRestants = [...widget.liensSecours];
 
@@ -685,6 +690,26 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
         _nom(host) == _nomDuSite;
   }
 
+  /// Linux seulement : la page principale part vers un autre site.
+  bool _redirectionHorsSite(Uri? url) {
+    if (CapacitesPlateforme.cadreNavigationFiable || url == null) return false;
+    if (url.scheme != "http" && url.scheme != "https") return false;
+    return !_estSurLeSite(url);
+  }
+
+  Future<void> _revenirSurLeSite(
+      InAppWebViewController controller, Uri? url) async {
+    debugPrint("[Lecture] redirection pub annulée (Linux) : ${url?.host}");
+    _signaler("Le site a voulu aller sur ${url?.host} : bloqué.");
+    try {
+      await controller.stopLoading();
+      final WebUri retour = _dernierePageSite ?? WebUri(widget.UrlSiteVideo);
+      await controller.loadUrl(urlRequest: URLRequest(url: retour));
+    } catch (e) {
+      debugPrint("[Lecture] retour sur le site impossible : $e");
+    }
+  }
+
   /// Bloque les redirections publicitaires de la page principale
   /// (ex. anime-sama → luugy.com → hype-cult.com dans ton log).
   Future<NavigationActionPolicy> _filtrerNavigation(
@@ -847,6 +872,13 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                 }
               },
               onLoadStart: (controller, url) {
+                // Linux : onLoadStart ne concerne que la page principale. Une
+                // adresse hors du site à ce stade est une redirection pub :
+                // on l'arrête et on revient sur la page du site.
+                if (_redirectionHorsSite(url)) {
+                  _revenirSurLeSite(controller, url);
+                  return;
+                }
                 _echecNavigation = false;
                 _nouvelleNavigation();
                 // nouvelle page : le script cherche à nouveau son lecteur
@@ -856,6 +888,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                 // page d'erreur de la WebView : rien de chargé, rien à sélectionner
                 if (_echecNavigation) return;
                 debugPrint("[Lecture] page chargée : $url");
+                if (_estSurLeSite(url)) _dernierePageSite = url;
                 _pageChargee = true;
                 if (_cinema && _etatCinema == null) _attendreCinema();
                 await Future.delayed(const Duration(milliseconds: 100));
