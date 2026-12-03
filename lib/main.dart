@@ -3,7 +3,6 @@ import 'package:path/path.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:window_manager/window_manager.dart';
@@ -12,7 +11,6 @@ import 'package:gathering_urls_videos_from_web/gathering_urls_videos_from_web.da
 import 'package:unistream/Animated_Splash_Screen_Widget.dart';
 import 'package:unistream/Database/Data_Initialize.dart';
 import 'package:unistream/Helpers/Manager_Of_Location_Folder_File_Of_App.dart';
-import 'package:unistream/Helpers/Manager_Permission.dart';
 import 'package:unistream/Services/Databases/Reboot_Database_Manager.dart';
 import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
