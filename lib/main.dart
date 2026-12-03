@@ -15,6 +15,7 @@ import 'package:unistream/Services/Databases/Reboot_Database_Manager.dart';
 import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
 import 'package:unistream/Views/MainWrapper.dart';
+import 'package:unistream/Views/Helpers/Retour_Clavier.dart';
 import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Helpers/Theme_Controller.dart';
 
@@ -77,6 +78,10 @@ Future<void> saveFileFromAssetIntoFolderApp(
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
+  /// Navigateur de l'appli : Échap et Retour (clavier, télécommande) y
+  /// remontent d'un écran (RetourClavier).
+  static final GlobalKey<NavigatorState> navigateur = GlobalKey();
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -85,6 +90,9 @@ class MyApp extends StatelessWidget {
       theme: lightMode,
       darkTheme: darkMode,
       themeMode: context.watch<ThemeController>().value,
+      navigatorKey: navigateur,
+      builder: (context, enfant) =>
+          RetourClavier(navigateur: navigateur, child: enfant ?? const SizedBox()),
       home: AnimatedSplashScreenWidget(),
     );
   }
