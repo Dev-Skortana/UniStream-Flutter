@@ -772,7 +772,10 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                 supportMultipleWindows: false,
                 useShouldOverrideUrlLoading: true,
                 mediaPlaybackRequiresUserGesture: false,
-                contentBlockers: _bloqueursPub,
+                // Windows et Linux : pas de bloqueurs dans la WebView (les
+                // redirections pub restent filtrées par _filtrerNavigation).
+                contentBlockers:
+                    CapacitesPlateforme.bloqueursContenu ? _bloqueursPub : null,
                 // le bouton plein écran des lecteurs (dans leurs iframes)
                 iframeAllowFullscreen: true,
               ),

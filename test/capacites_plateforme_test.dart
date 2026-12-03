@@ -11,6 +11,7 @@ void main() {
     expect(CapacitesPlateforme.rechercheAppareil, isTrue);
     expect(CapacitesPlateforme.ongletNavigateur, isTrue);
     expect(CapacitesPlateforme.fenetre, isFalse);
+    expect(CapacitesPlateforme.bloqueursContenu, isTrue);
   });
 
   for (final p in [TargetPlatform.windows, TargetPlatform.linux]) {
@@ -20,6 +21,7 @@ void main() {
       expect(CapacitesPlateforme.rechercheAppareil, isFalse);
       expect(CapacitesPlateforme.ongletNavigateur, isFalse);
       expect(CapacitesPlateforme.fenetre, isTrue);
+      expect(CapacitesPlateforme.bloqueursContenu, isFalse);
     });
   }
 }

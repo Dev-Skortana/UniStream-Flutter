@@ -33,6 +33,15 @@ class CapacitesPlateforme {
   /// sinon, le navigateur par défaut du système.
   static bool get ongletNavigateur => mobile;
 
+  /// La WebView sait bloquer des adresses (`contentBlockers` : publicités) :
+  /// Android, iOS et macOS. Ailleurs, `ContentBlockerActionType.BLOCK` n'a
+  /// pas de valeur et le simple fait de le lire lève une erreur.
+  static bool get bloqueursContenu =>
+      !kIsWeb &&
+      (_p == TargetPlatform.android ||
+          _p == TargetPlatform.iOS ||
+          _p == TargetPlatform.macOS);
+
   /// La fenêtre de l'appli peut passer en plein écran (window_manager).
   static bool get fenetre => bureau;
 }
