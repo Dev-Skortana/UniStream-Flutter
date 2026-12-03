@@ -44,6 +44,10 @@ dependencies:
   animated_splash_screen: ^1.3.0
   nameof_annotation: ^0.2.1
   flutter_inappwebview: ^6.1.5
+  # PC : « Ouvrir dans le navigateur » (navigateur du système) et plein écran
+  # de la fenêtre.
+  url_launcher: ^6.3.1
+  window_manager: ^0.4.3
   # Packages UniStream : commit figé (un push sur les packages ne change pas l'appli sans le vouloir).
   # Pour travailler sur les packages en local : pubspec_overrides.yaml (hors de git).
   gathering_datas_videos_from_web:

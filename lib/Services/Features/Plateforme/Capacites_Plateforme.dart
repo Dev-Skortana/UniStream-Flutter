@@ -1,0 +1,38 @@
+import 'package:flutter/foundation.dart';
+
+/// Ce que l'appli sait faire sur la plateforme où elle tourne.
+///
+/// Point de vérité unique : les écrans demandent une capacité
+/// (« rechercheAppareil ? ») plutôt que de tester la plateforme
+/// (`Platform.isWindows`) un peu partout.
+///
+/// Basé sur [defaultTargetPlatform] (et non `dart:io`) : les tests peuvent
+/// simuler une plateforme avec `debugDefaultTargetPlatformOverride`.
+class CapacitesPlateforme {
+  CapacitesPlateforme._();
+
+  static TargetPlatform get _p => defaultTargetPlatform;
+
+  /// Téléphone ou tablette (Android, iOS).
+  static bool get mobile =>
+      !kIsWeb && (_p == TargetPlatform.android || _p == TargetPlatform.iOS);
+
+  /// PC (Windows, Linux, macOS) : une fenêtre, un clavier, une souris.
+  static bool get bureau =>
+      !kIsWeb &&
+      (_p == TargetPlatform.windows ||
+          _p == TargetPlatform.linux ||
+          _p == TargetPlatform.macOS);
+
+  /// Recherche des liens sur l'appareil (WebView invisibles et packages
+  /// `gathering_*`) et collecte « Enregistrements ». Mobile seulement :
+  /// ailleurs, les liens viennent du serveur seul.
+  static bool get rechercheAppareil => mobile;
+
+  /// Onglet de navigateur intégré à l'appli (Chrome Custom Tabs, Safari) ;
+  /// sinon, le navigateur par défaut du système.
+  static bool get ongletNavigateur => mobile;
+
+  /// La fenêtre de l'appli peut passer en plein écran (window_manager).
+  static bool get fenetre => bureau;
+}

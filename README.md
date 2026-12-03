@@ -85,6 +85,16 @@ flutter run -d windows    # Windows
 flutter run -d macos      # macOS
 ```
 
+### Windows
+
+- **WebView2** (fourni avec Windows 10/11 à jour) : sert à l'écran de lecture.
+- Lancer avec la config du serveur : `flutter run -d windows --dart-define-from-file=config.json`.
+- Sur PC, **les liens de lecture viennent uniquement du serveur** : pas de recherche sur l'appareil ni d'écran
+  « Enregistrements » (WebView invisibles, réservées au téléphone et à la tablette). Une œuvre doit donc être
+  reliée par l'écran Synchronisation, et le serveur joignable.
+- Écran de lecture : bouton plein écran dans la barre, F11, Échap (sort du plein écran, puis de l'écran),
+  Maj + N / Maj + P (épisode suivant / précédent), touches média ⏭ ⏮.
+
 ---
 
 ## 🗂️ Structure du projet

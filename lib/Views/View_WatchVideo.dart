@@ -5,13 +5,16 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:unistream/Services/Features/Chrome_Safari/Chrome_Safari_Custom.dart';
 import 'package:unistream/Services/Features/Lecture/Lecteurs_Retenus.dart';
 import 'package:unistream/Services/Features/Lecture/Mode_Cinema.dart';
 import 'package:unistream/Services/Features/Lecture/Navigation_Lecture.dart';
+import 'package:unistream/Services/Features/Lecture/Raccourcis_Lecture.dart';
+import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
+import 'package:unistream/Services/Features/Plateforme/Navigateur_Externe.dart';
 import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Templates/Tuile_Source.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:window_manager/window_manager.dart';
 
 class ViewWatchvideo extends StatefulWidget {
   final String UrlSiteVideo;
@@ -127,6 +130,19 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// paysage, et Retour en sort au lieu de quitter l'écran.
   bool _pleinEcran = false;
 
+  /// PC : la fenêtre de l'appli est en plein écran. Partagé entre les écrans
+  /// de lecture : ‹ › et « Autre source » remplacent l'écran sans quitter le
+  /// plein écran.
+  static bool _fenetrePleinEcran = false;
+
+  /// Le plein écran de la fenêtre vient du bouton plein écran du lecteur
+  /// (et non de F11) : il s'arrête avec lui.
+  bool _fenetreParLecteur = false;
+
+  /// Écrans de lecture ouverts : la fenêtre ne quitte le plein écran que
+  /// quand le dernier se ferme.
+  static int _ecransOuverts = 0;
+
   /// Recherche de l'épisode voisin (‹ ›) ou ouverture d'une autre source.
   bool _enchainement = false;
   String _texteAttente = "";
@@ -187,6 +203,8 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   @override
   void initState() {
     super.initState();
+    _ecransOuverts++;
+    if (CapacitesPlateforme.bureau) HardwareKeyboard.instance.addHandler(_clavier);
     _definirSite(widget.UrlSiteVideo);
     _nomDuSite = _nom(nameSite);
     LecteursRetenus.lire(_siteMemoire).then((r) {
@@ -270,7 +288,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     final Uri? actuelle = await _webViewController?.getUrl();
     final String lien = actuelle?.toString() ?? widget.UrlSiteVideo;
     try {
-      await ChromeSafariCustom().open(url: WebUri(lien));
+      await NavigateurExterne.ouvrir(lien);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -286,6 +304,15 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     _minuteurErreurHttp?.cancel();
     _minuteurCinema?.cancel();
     _minuteurCommandes?.cancel();
+    _ecransOuverts--;
+    if (CapacitesPlateforme.bureau) {
+      HardwareKeyboard.instance.removeHandler(_clavier);
+      // Remplacé par l'écran de l'épisode voisin : le nouvel écran est déjà
+      // ouvert et garde le plein écran. Sinon, la fenêtre en sort.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_ecransOuverts == 0 && _fenetrePleinEcran) _pleinEcranFenetre(false);
+      });
+    }
     // L'appli retrouve ses barres système et toutes ses orientations.
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
         overlays: SystemUiOverlay.values);
@@ -317,11 +344,62 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     _pleinEcran = true;
     SystemChrome.setPreferredOrientations(
         const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    // PC : le plein écran du lecteur ne remplit que la WebView ; la fenêtre
+    // passe aussi en plein écran pour que la vidéo occupe l'écran.
+    if (CapacitesPlateforme.fenetre && !_fenetrePleinEcran) {
+      _fenetreParLecteur = true;
+      _pleinEcranFenetre(true);
+    }
   }
 
   void _sortirPleinEcran() {
     _pleinEcran = false;
     SystemChrome.setPreferredOrientations(const []);
+    if (_fenetreParLecteur) {
+      _fenetreParLecteur = false;
+      _pleinEcranFenetre(false);
+    }
+  }
+
+  /// PC : met la fenêtre en plein écran ([plein] true), l'en sort (false),
+  /// ou bascule (null).
+  Future<void> _pleinEcranFenetre([bool? plein]) async {
+    if (!CapacitesPlateforme.fenetre) return;
+    final bool cible = plein ?? !_fenetrePleinEcran;
+    if (cible != _fenetrePleinEcran) {
+      try {
+        await windowManager.setFullScreen(cible);
+      } catch (e) {
+        debugPrint("[Lecture] plein écran de la fenêtre impossible : $e");
+        return;
+      }
+    }
+    _fenetrePleinEcran = cible;
+    if (!cible) _fenetreParLecteur = false;
+    if (mounted) setState(() {});
+  }
+
+  /// PC : raccourcis clavier ([RaccourcisLecture]). Seulement quand cet écran
+  /// est au premier plan (pas sous la liste des sources).
+  bool _clavier(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted) return false;
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return false;
+    final HardwareKeyboard k = HardwareKeyboard.instance;
+    final ActionLecture? action = RaccourcisLecture.action(event.logicalKey,
+        maj: k.isShiftPressed, alt: k.isAltPressed, ctrl: k.isControlPressed);
+    switch (action) {
+      case null:
+        return false;
+      case ActionLecture.retour:
+        _gererRetour();
+      case ActionLecture.pleinEcran:
+        _pleinEcranFenetre();
+      case ActionLecture.precedent:
+        if (widget.aPrecedent && widget.enchainer != null) _enchainer(-1);
+      case ActionLecture.suivant:
+        if (widget.aSuivant && widget.enchainer != null) _enchainer(1);
+    }
+    return true;
   }
 
   // ---------------------------------------------------------------- cinéma
@@ -514,8 +592,8 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                           },
                           onNavigateur: () {
                             Navigator.of(feuille).pop();
-                            ChromeSafariCustom()
-                                .open(url: WebUri(widget.sources[i].lien));
+                            NavigateurExterne.ouvrir(widget.sources[i].lien).catchError(
+                                (Object e) => debugPrint("[Lecture] navigateur : $e"));
                           },
                         ),
                     ],
@@ -622,6 +700,11 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
       } catch (e) {
         debugPrint("[Lecture] sortie du plein écran impossible : $e");
       }
+      return;
+    }
+    if (_fenetrePleinEcran) {
+      // PC : Retour (Échap) sort d'abord du plein écran de la fenêtre.
+      await _pleinEcranFenetre(false);
       return;
     }
     if (controller != null && await controller.canGoBack()) {
@@ -957,6 +1040,12 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                 onPressed: widget.aSuivant && !_enchainement ? () => _enchainer(1) : null,
               ),
             ],
+            if (CapacitesPlateforme.fenetre)
+              IconButton(
+                tooltip: "Quitter le plein écran (Échap)",
+                icon: const Icon(Icons.fullscreen_exit_rounded),
+                onPressed: () => _pleinEcranFenetre(false),
+              ),
           ]),
         ),
         Container(
@@ -1027,8 +1116,12 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
 
   @override
   Widget build(BuildContext context) {
-    final bool paysage =
-        MediaQuery.orientationOf(context) == Orientation.landscape;
+    // Mise en page immersive (lecteur seul, commandes en surimpression) :
+    // en paysage sur téléphone et tablette ; sur PC, quand la fenêtre est en
+    // plein écran (une fenêtre est presque toujours plus large que haute).
+    final bool paysage = CapacitesPlateforme.bureau
+        ? _fenetrePleinEcran
+        : MediaQuery.orientationOf(context) == Orientation.landscape;
     _suivreOrientation(paysage);
     final bool fleches = widget.enchainer != null && widget.enTete?.episode != null;
 
@@ -1074,6 +1167,12 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                       icon: const Icon(Icons.open_in_browser),
                       onPressed: _ouvrirDansLeNavigateur,
                     ),
+                    if (CapacitesPlateforme.fenetre)
+                      IconButton(
+                        tooltip: "Plein écran (F11)",
+                        icon: const Icon(Icons.fullscreen_rounded),
+                        onPressed: () => _pleinEcranFenetre(true),
+                      ),
                   ],
                 ),
           floatingActionButton: !_cinema && !paysage
@@ -1122,37 +1221,56 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
               ),
             Expanded(
               child: LayoutBuilder(builder: (context, contraintes) {
-                final bool panneau = _cinema && !paysage;
+                // PC, fenêtre large : le panneau du mode cinéma à droite du
+                // lecteur plutôt que dessous (il n'y aurait plus de place).
+                final bool aCote = CapacitesPlateforme.bureau &&
+                    _cinema &&
+                    !paysage &&
+                    contraintes.maxWidth >= 900;
+                final bool panneau = _cinema && !paysage && !aCote;
                 // Mode cinéma en portrait : le lecteur en 16:9, le panneau dessous.
                 final double hauteur = panneau
                     ? math.min(contraintes.maxWidth * 9 / 16, contraintes.maxHeight)
                     : contraintes.maxHeight;
-                return Column(children: [
-                  SizedBox(
-                    width: double.infinity,
-                    height: hauteur,
-                    // Listener : voit les touchers sans les prendre au lecteur
-                    child: Listener(
-                      behavior: HitTestBehavior.translucent,
-                      onPointerDown: (_) => _montrerCommandes(),
-                      child: Stack(children: [
-                        Positioned.fill(child: _webView()),
-                        if (_cinema && _etatCinema == null)
-                          Positioned.fill(child: _attenteLecteur(tt)),
-                        if (paysage && _cinema && _etatCinema?.trouve == true)
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              ignoring: !_commandes,
-                              child: AnimatedOpacity(
-                                opacity: _commandes ? 1 : 0,
-                                duration: const Duration(milliseconds: 200),
-                                child: _commandesPaysage(cs, tt),
-                              ),
+                final Widget lecteur = SizedBox(
+                  width: double.infinity,
+                  height: hauteur,
+                  // Listener : voit les touchers (et le survol de la souris)
+                  // sans les prendre au lecteur
+                  child: Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerDown: (_) => _montrerCommandes(),
+                    onPointerHover: (_) => _montrerCommandes(),
+                    child: Stack(children: [
+                      Positioned.fill(child: _webView()),
+                      if (_cinema && _etatCinema == null)
+                        Positioned.fill(child: _attenteLecteur(tt)),
+                      // Sur PC, toujours une barre en surimpression : c'est
+                      // elle qui permet de sortir du plein écran à la souris.
+                      if (paysage &&
+                          (CapacitesPlateforme.bureau ||
+                              (_cinema && _etatCinema?.trouve == true)))
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            ignoring: !_commandes,
+                            child: AnimatedOpacity(
+                              opacity: _commandes ? 1 : 0,
+                              duration: const Duration(milliseconds: 200),
+                              child: _commandesPaysage(cs, tt),
                             ),
                           ),
-                      ]),
-                    ),
+                        ),
+                    ]),
                   ),
+                );
+                if (aCote) {
+                  return Row(children: [
+                    Expanded(child: lecteur),
+                    SizedBox(width: 340, child: _panneau(cs, tt)),
+                  ]);
+                }
+                return Column(children: [
+                  lecteur,
                   if (panneau) Expanded(child: _panneau(cs, tt)),
                 ]);
               }),

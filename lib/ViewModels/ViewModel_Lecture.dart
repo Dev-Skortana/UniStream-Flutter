@@ -6,6 +6,7 @@ import 'package:unistream/Services/Features/Historique/Suivi_Visionnage.dart';
 import 'package:unistream/Services/Features/Lecture/Navigation_Lecture.dart';
 import 'package:unistream/Services/Features/Lecture/Preparation_Lecture.dart';
 import 'package:unistream/Services/Features/Link_Watch_Video/Result_Link_Watch_Of_Video.dart';
+import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
 
 enum EtatRecherche { enCours, resultats, aucun }
@@ -41,6 +42,10 @@ class ViewmodelLecture {
   /// Délai pour savoir si le serveur est là : court, pour que le secours du
   /// téléphone démarre vite hors du réseau local.
   static const delaiSante = Duration(seconds: 3);
+
+  /// Pourquoi le serveur n'a pas fourni de source (dernière recherche) :
+  /// affiché tel quel là où la recherche sur l'appareil n'existe pas (PC).
+  String? _raisonServeur;
 
   /// Site utilisé la dernière fois pour cette œuvre (historique).
   String? derniereSource;
@@ -105,6 +110,8 @@ class ViewmodelLecture {
 
   /// Le serveur d'abord (œuvre reliée par la Synchronisation, serveur
   /// joignable), sinon la recherche du téléphone. Rien ne casse sans le Pi.
+  /// Sur PC, pas de recherche sur l'appareil : le serveur seul, et la raison
+  /// s'il n'a rien donné.
   Future<void> chercher() async {
     final generation = ++_generation;
     etat.value = EtatRecherche.enCours;
@@ -116,6 +123,13 @@ class ViewmodelLecture {
     final e = episode.value;
     if (await _chercherSurLeServeur(generation, e)) return;
     if (generation != _generation) return;
+    if (!CapacitesPlateforme.rechercheAppareil) {
+      debugPrint("[Lecture] pas de recherche sur cet appareil : ${_raisonServeur ?? '?'}");
+      erreur.value = "Sur cet appareil, les liens viennent uniquement du serveur : "
+          "${_raisonServeur ?? 'aucune source trouvée'}.";
+      etat.value = EtatRecherche.aucun;
+      return;
+    }
     try {
       final resultats = await ResultLinkWatchOfVideo().getManyResultLinkWatchOfVideo({
         "titre_video": oeuvre.titre,
@@ -137,20 +151,29 @@ class ViewmodelLecture {
 
   /// true si le serveur a fourni au moins une source (la recherche s'arrête là).
   Future<bool> _chercherSurLeServeur(int generation, (int, int)? e) async {
+    _raisonServeur = null;
     if (!ApiUnistreamConfig.configuree) {
+      _raisonServeur = "serveur non configuré (config.json)";
       debugPrint("[Lecture] serveur non configuré : recherche sur le téléphone");
       return false;
     }
-    if (_serveurJoignable == false) return false;
+    if (_serveurJoignable == false) {
+      _raisonServeur = "serveur injoignable";
+      return false;
+    }
     try {
       final lien = await OeuvreLienManager().lienServeur(oeuvre.titre);
       if (lien == null) {
+        _raisonServeur = "« ${oeuvre.titre} » n'est pas relié au serveur (écran Synchronisation)";
         debugPrint("[Lecture] « ${oeuvre.titre} » non relié au serveur : recherche sur le téléphone");
         return false;
       }
       final api = ApiUnistream();
       _serveurJoignable ??= await api.sante(delai: delaiSante);
-      if (_serveurJoignable != true || generation != _generation) return false;
+      if (_serveurJoignable != true || generation != _generation) {
+        _raisonServeur = "serveur injoignable";
+        return false;
+      }
       final reponse = await api.liens(lien.idOeuvre,
           saison: estSerie && e != null ? e.$1 : 0,
           episode: estSerie && e != null ? e.$2 : 0,
@@ -160,6 +183,9 @@ class ViewmodelLecture {
       if (trouvees.isEmpty) {
         // L'index ne connaît pas l'épisode sur ses sites : le téléphone essaie
         // les siens (ils ne sont pas tous indexés).
+        _raisonServeur = sites.isEmpty
+            ? "aucun site du serveur n'a cet épisode"
+            : "aucun lien (${sites.map((s) => s.libelle).join(', ')})";
         debugPrint("[Lecture] serveur : aucune source (${sites.map((s) => s.libelle).join(', ')})");
         return false;
       }
@@ -169,9 +195,11 @@ class ViewmodelLecture {
       etat.value = EtatRecherche.resultats;
       return true;
     } on ApiUnistreamException catch (err) {
+      _raisonServeur = "serveur indisponible ($err)";
       debugPrint("[Lecture] serveur indisponible, recherche sur le téléphone : $err");
       return false;
     } catch (err) {
+      _raisonServeur = "réponse du serveur inexploitable";
       debugPrint("[Lecture] réponse du serveur inexploitable : $err");
       return false;
     }
