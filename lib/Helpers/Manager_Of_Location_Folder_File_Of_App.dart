@@ -1,26 +1,33 @@
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
+import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 
 class ManagerOfLocationFolderFileOfApp {
-  static Future<Directory> getFolderApp() async =>
-      await getApplicationDocumentsDirectory();
+  /// Dossier des données de l'appli.
+  ///
+  /// - Téléphone et tablette : dossier « documents » privé de l'appli
+  ///   (inchangé : les données existantes restent où elles sont).
+  /// - PC : dossier de données d'application (Windows :
+  ///   `%APPDATA%\<société>\unistream`), et non « Mes documents ». Celui-ci
+  ///   peut être redirigé par OneDrive vers un dossier qui n'existe pas, et
+  ///   n'est pas fait pour les fichiers internes d'une appli.
+  static Future<Directory> getFolderApp() async => CapacitesPlateforme.bureau
+      ? await getApplicationSupportDirectory()
+      : await getApplicationDocumentsDirectory();
 
-  static Future<Directory> getFolderPictures() async {
-    Directory directory_pictures = Directory(
-        "${(await ManagerOfLocationFolderFileOfApp.getFolderApp()).path}/video posters");
-    if (await directory_pictures.exists() == false) {
-      return await directory_pictures.create();
-    }
-    return directory_pictures;
-  }
+  static Future<Directory> getFolderPictures() =>
+      _sousDossier("video posters");
 
-  static Future<Directory> getFolderDatabase() async {
-    Directory directory_database = Directory(
-        "${(await ManagerOfLocationFolderFileOfApp.getFolderApp()).path}/databases");
-    if (await directory_database.exists() == false) {
-      return await directory_database.create();
+  static Future<Directory> getFolderDatabase() => _sousDossier("databases");
+
+  /// Crée aussi les dossiers parents s'ils manquent.
+  static Future<Directory> _sousDossier(String nom) async {
+    final Directory dossier = Directory(
+        "${(await ManagerOfLocationFolderFileOfApp.getFolderApp()).path}/$nom");
+    if (await dossier.exists() == false) {
+      return await dossier.create(recursive: true);
     }
-    return directory_database;
+    return dossier;
   }
 }
