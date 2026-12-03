@@ -128,12 +128,28 @@ class ScriptsCinema {
     + " width:100vw !important; height:100vh !important; max-width:none !important; max-height:none !important;"
     + " margin:0 !important; border:0 !important; transform:none !important;"
     + " z-index:2147483647 !important; background:#000 !important; }";
-  var style = document.createElement('style');
-  style.id = 'us-cinema-style';
-  style.textContent = css;
-  (document.head || document.documentElement).appendChild(style);
+  window.__usCinemaCss = css;
   window.__usModeCinema = ${cinema ? 'true' : 'false'};
-  if (window.__usModeCinema) document.documentElement.classList.add('us-attente');
+  // WebView2 (Windows) lance ce script avant que le document existe
+  // (document.documentElement est null) : les règles sont posées dès qu'il
+  // apparaît. Sur Android, il existe déjà.
+  function poser() {
+    var racine = document.documentElement;
+    if (!racine) return false;
+    if (!document.getElementById('us-cinema-style')) {
+      var style = document.createElement('style');
+      style.id = 'us-cinema-style';
+      style.textContent = css;
+      (document.head || racine).appendChild(style);
+    }
+    if (window.__usModeCinema) racine.classList.add('us-attente');
+    return true;
+  }
+  if (!poser()) {
+    var obs = new MutationObserver(function () { if (poser()) obs.disconnect(); });
+    obs.observe(document, { childList: true, subtree: true });
+    document.addEventListener('DOMContentLoaded', poser);
+  }
 })();
 ''';
 
@@ -150,9 +166,29 @@ class ScriptsCinema {
   var debut = Date.now(), fin = debut + DUREE;
   var lecteur = null, chemin = null, groupe = [], dernier = '', actif = false, minuteur = null, observateur = null, veille = null;
 
-  function envoyer(o) {
-    try { window.flutter_inappwebview.callHandler('$canal', JSON.stringify(o)); } catch (e) {}
+  // Le pont vers l'appli (window.flutter_inappwebview) peut arriver après ce
+  // script (WebView2, Windows) : le dernier message est gardé et envoyé dès
+  // que le pont est prêt, au lieu d'être perdu.
+  var enAttente = null, relance = null;
+  function pont() {
+    var b = window.flutter_inappwebview;
+    return b && typeof b.callHandler === 'function' ? b : null;
   }
+  function vider() {
+    var b = pont();
+    if (!b || !enAttente) return !enAttente;
+    var o = enAttente; enAttente = null;
+    try { b.callHandler('$canal', JSON.stringify(o)); } catch (e) {}
+    return true;
+  }
+  function envoyer(o) {
+    enAttente = o;
+    if (vider()) return;
+    if (!relance) relance = setInterval(function () {
+      if (vider()) { clearInterval(relance); relance = null; }
+    }, 250);
+  }
+  window.addEventListener('flutterInAppWebViewPlatformReady', vider);
   function texte(el) { return (el.textContent || '').replace(/\\s+/g, ' ').trim(); }
   function taille(el) { var r = el.getBoundingClientRect(); return { l: Math.round(r.width), h: Math.round(r.height) }; }
   function affiche(el) { var s = getComputedStyle(el); return s.display !== 'none'; }
@@ -390,6 +426,14 @@ class ScriptsCinema {
       chercher(DUREE);
     }
   };
+
+  // Règles du mode cinéma absentes (script de début lancé trop tôt) : posées ici.
+  if (!document.getElementById('us-cinema-style') && window.__usCinemaCss) {
+    var st = document.createElement('style');
+    st.id = 'us-cinema-style';
+    st.textContent = window.__usCinemaCss;
+    (document.head || html).appendChild(st);
+  }
 
   if (window.__usModeCinema) chercher(DUREE);
 })();
