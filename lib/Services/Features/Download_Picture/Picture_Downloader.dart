@@ -32,10 +32,24 @@ class PictureDownloader {
   /// bloquent le « hotlinking » (erreur 403). Sans valeur, on utilise
   /// l'origine de l'image elle-même.
   Future<bool> saveImage({required String url_poster, String? referer}) async {
+    url_poster = adresseAbsolue(url_poster, referer);
     this._filePath =
         File("${this._folderPicture.path}/${_fileNameFromUrl(url_poster)}");
     return await this._downloadImage(
         file_path: this._filePath, url_poster: url_poster, referer: referer);
+  }
+
+  /// Certains sites (JustStream) donnent une adresse d'affiche relative
+  /// (« /uploads/posts/… ») : elle se lit par rapport à la page d'où elle
+  /// vient ([referer]). Sans page, ou si l'adresse est déjà complète, elle est
+  /// rendue telle quelle.
+  static String adresseAbsolue(String url, String? referer) {
+    final String u = url.trim();
+    final Uri? uri = Uri.tryParse(u);
+    if (uri == null || uri.hasScheme) return u;
+    final Uri? page = referer == null ? null : Uri.tryParse(referer);
+    if (page == null || !page.hasScheme) return u;
+    return page.resolveUri(uri).toString();
   }
 
   /// Nom de fichier sans la query string (?w=300…), qui casserait le chemin.

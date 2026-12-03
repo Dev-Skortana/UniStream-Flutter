@@ -86,6 +86,11 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// qui suit est celui de la page d'erreur de la WebView, pas du site.
   bool _echecNavigation = false;
 
+  /// Dernière navigation de la page principale annulée par
+  /// [_filtrerNavigation] (redirection pub). Sur Windows, l'annulation est
+  /// suivie d'une erreur « connection was stopped » qui n'en est pas une.
+  DateTime? _derniereAnnulation;
+
   /// Domaines de secours pas encore essayés.
   late final List<String> _secoursRestants = [...widget.liensSecours];
 
@@ -179,7 +184,11 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// Filet de sécurité : si le script ne répond jamais (page bloquée, script
   /// refusé), on n'attend pas indéfiniment derrière un écran noir.
   Timer? _minuteurCinema;
-  static const Duration _delaiCinema = Duration(seconds: 8);
+  /// Attente du script avant d'afficher la page complète. Plus longue sur PC :
+  /// sans bloqueurs de pubs dans la WebView, les pages chargent plus lentement
+  /// et le lecteur y apparaît souvent après 10 à 15 s.
+  static final Duration _delaiCinema =
+      Duration(seconds: CapacitesPlateforme.bloqueursContenu ? 8 : 20);
 
   /// La WebView garde son état quand la mise en page change (lecteur 16:9 en
   /// mode cinéma, page entière sinon) : pas de rechargement.
@@ -224,6 +233,14 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// La page principale n'a pas pu charger. Erreur réseau avant tout
   /// chargement et un domaine de secours reste : on l'essaie en silence.
   void _echecPagePrincipale(WebResourceError error) {
+    final DateTime? annulation = _derniereAnnulation;
+    if (annulation != null &&
+        DateTime.now().difference(annulation) < const Duration(seconds: 3)) {
+      // conséquence de notre propre blocage : la page en cours reste affichée
+      _derniereAnnulation = null;
+      debugPrint("[Lecture] arrêt après une redirection bloquée : ignoré (${error.description})");
+      return;
+    }
     _echecNavigation = true;
     if (!mounted) return;
     final String detail = error.description;
@@ -672,6 +689,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     // intent://, market://, tel:… : ouvrir une autre appli = toujours une pub
     if (scheme != "http" && scheme != "https") {
       debugPrint("[Lecture] bloqué (schéma $scheme) : $url");
+      if (action.isForMainFrame) _derniereAnnulation = DateTime.now();
       return NavigationActionPolicy.CANCEL;
     }
     // Iframes (lecteurs vidéo hébergés ailleurs) : autorisées
@@ -685,6 +703,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     if (!_pageChargee) {
       _signaler("Le site a voulu aller sur ${url?.host} : bloqué.");
     }
+    _derniereAnnulation = DateTime.now();
     return NavigationActionPolicy.CANCEL;
   }
 
