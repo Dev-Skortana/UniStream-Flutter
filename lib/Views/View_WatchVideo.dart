@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:unistream/Services/Features/Lecture/Filtre_Pub.dart';
 import 'package:unistream/Services/Features/Lecture/Lecteurs_Retenus.dart';
 import 'package:unistream/Services/Features/Lecture/Mode_Cinema.dart';
 import 'package:unistream/Services/Features/Lecture/Navigation_Lecture.dart';
@@ -189,36 +190,27 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// Filet de sécurité : si le script ne répond jamais (page bloquée, script
   /// refusé), on n'attend pas indéfiniment derrière un écran noir.
   Timer? _minuteurCinema;
-  /// Attente du script avant d'afficher la page complète. Plus longue sur PC :
-  /// sans bloqueurs de pubs dans la WebView, les pages chargent plus lentement
-  /// et le lecteur y apparaît souvent après 10 à 15 s.
+  /// Attente du script avant d'afficher la page complète. Plus longue sur PC,
+  /// où le lecteur apparaissait souvent après 10 à 15 s (mesuré avant le
+  /// filtre de pub : à réduire si les traces [Cinéma] le permettent).
   static final Duration _delaiCinema =
-      Duration(seconds: CapacitesPlateforme.bloqueursContenu ? 8 : 20);
+      Duration(seconds: CapacitesPlateforme.bureau ? 20 : 8);
 
   /// La WebView garde son état quand la mise en page change (lecteur 16:9 en
   /// mode cinéma, page entière sinon) : pas de rechargement.
   final GlobalKey _cleWebView = GlobalKey();
 
-  /// Régies publicitaires bloquées (mêmes motifs que Browser_Automation.dart).
-  static const List<String> _motifsPub = [
-    r".*\.cfd/.*",
-    r".*\.qpon/.*",
-    r".*\.cyou/.*",
-    r".*acscdn\.com/.*",
-    r".*doubleclick\.net/.*",
-    r".*googlesyndication\.com/.*",
-    r".*chagnougroalry\.net/.*",
-  ];
+  /// Régies publicitaires : liste et blocage par requête (Android, Windows).
+  final FiltrePub _filtrePub = FiltrePub();
 
-  /// Les mêmes motifs, pour le filtre de navigation (Linux).
-  static final List<RegExp> _expressionsPub =
-      _motifsPub.map(RegExp.new).toList();
+  /// Règles natives, compilées par WebKit (Linux, iOS, macOS).
+  static final List<ContentBlocker>? _reglesPub =
+      CapacitesPlateforme.filtrePub == ModeFiltrePub.natif
+          ? FiltrePub.reglesNatives()
+          : null;
 
-  static final List<ContentBlocker> _bloqueursPub = _motifsPub
-      .map((motif) => ContentBlocker(
-          trigger: ContentBlockerTrigger(urlFilter: motif),
-          action: ContentBlockerAction(type: ContentBlockerActionType.BLOCK)))
-      .toList();
+  static final bool _parRequete =
+      CapacitesPlateforme.filtrePub == ModeFiltrePub.parRequete;
 
   @override
   void initState() {
@@ -329,6 +321,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     // Le widget InAppWebView détruit LUI-MÊME son contrôleur : l'appeler ici
     // une deuxième fois provoquait « used after being disposed ».
     _webViewController = null;
+    if (_parRequete) debugPrint("[Pub] ${_filtrePub.bloquees} requête(s) bloquée(s) sur $nameSite");
     _minuteurErreurHttp?.cancel();
     _minuteurCinema?.cancel();
     _minuteurCommandes?.cancel();
@@ -734,7 +727,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     // des redirections : seules les régies connues sont bloquées.
     if (!CapacitesPlateforme.cadreNavigationFiable) {
       final String adresse = url?.toString() ?? "";
-      if (_expressionsPub.any((e) => e.hasMatch(adresse))) {
+      if (FiltrePub.estPub(adresse)) {
         debugPrint("[Lecture] pub bloquée : ${url?.host}");
         return NavigationActionPolicy.CANCEL;
       }
@@ -839,10 +832,10 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                 supportMultipleWindows: false,
                 useShouldOverrideUrlLoading: true,
                 mediaPlaybackRequiresUserGesture: false,
-                // Windows et Linux : pas de bloqueurs dans la WebView (les
-                // redirections pub restent filtrées par _filtrerNavigation).
-                contentBlockers:
-                    CapacitesPlateforme.bloqueursContenu ? _bloqueursPub : null,
+                // Pubs : règles natives (Linux, iOS, macOS) ou filtre par
+                // requête (Android, Windows), jamais les deux.
+                contentBlockers: _reglesPub,
+                useShouldInterceptRequest: _parRequete,
                 // le bouton plein écran des lecteurs (dans leurs iframes)
                 iframeAllowFullscreen: true,
               ),
@@ -862,6 +855,9 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                     });
               },
               shouldOverrideUrlLoading: _filtrerNavigation,
+              shouldInterceptRequest: _parRequete
+                  ? (controller, requete) => _filtrePub.intercepter(requete)
+                  : null,
               onReceivedError: (controller, request, error) {
                 if (request.isForMainFrame ?? true) _echecPagePrincipale(error);
               },

@@ -11,7 +11,7 @@ void main() {
     expect(CapacitesPlateforme.rechercheAppareil, isTrue);
     expect(CapacitesPlateforme.ongletNavigateur, isTrue);
     expect(CapacitesPlateforme.fenetre, isFalse);
-    expect(CapacitesPlateforme.bloqueursContenu, isTrue);
+    expect(CapacitesPlateforme.filtrePub, ModeFiltrePub.parRequete);
     expect(CapacitesPlateforme.cadreNavigationFiable, isTrue);
   });
 
@@ -29,7 +29,20 @@ void main() {
       expect(CapacitesPlateforme.rechercheAppareil, isFalse);
       expect(CapacitesPlateforme.ongletNavigateur, isFalse);
       expect(CapacitesPlateforme.fenetre, isTrue);
-      expect(CapacitesPlateforme.bloqueursContenu, isFalse);
     });
   }
+
+  test('Filtre de pub : par requête sur Android et Windows, natif sur WebKit', () {
+    final attendu = {
+      TargetPlatform.android: ModeFiltrePub.parRequete,
+      TargetPlatform.windows: ModeFiltrePub.parRequete,
+      TargetPlatform.linux: ModeFiltrePub.natif,
+      TargetPlatform.iOS: ModeFiltrePub.natif,
+      TargetPlatform.macOS: ModeFiltrePub.natif,
+    };
+    attendu.forEach((p, mode) {
+      debugDefaultTargetPlatformOverride = p;
+      expect(CapacitesPlateforme.filtrePub, mode, reason: '$p');
+    });
+  });
 }

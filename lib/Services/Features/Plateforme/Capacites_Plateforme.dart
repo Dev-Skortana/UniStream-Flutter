@@ -33,14 +33,17 @@ class CapacitesPlateforme {
   /// sinon, le navigateur par défaut du système.
   static bool get ongletNavigateur => mobile;
 
-  /// La WebView sait bloquer des adresses (`contentBlockers` : publicités) :
-  /// Android, iOS et macOS. Ailleurs, `ContentBlockerActionType.BLOCK` n'a
-  /// pas de valeur et le simple fait de le lire lève une erreur.
-  static bool get bloqueursContenu =>
-      !kIsWeb &&
-      (_p == TargetPlatform.android ||
-          _p == TargetPlatform.iOS ||
-          _p == TargetPlatform.macOS);
+  /// Comment la WebView de lecture bloque les pubs.
+  ///   - Linux, iOS, macOS : règles natives de WebKit (`contentBlockers`),
+  ///     compilées une fois, sans aller-retour vers Dart. Sur Linux,
+  ///     `shouldInterceptRequest` ne voit que les schémas personnalisés.
+  ///   - Android, Windows : `shouldInterceptRequest`. Sur Android,
+  ///     `contentBlockers` faisait une requête HEAD par ressource ; sur
+  ///     Windows, `ContentBlockerActionType.BLOCK` n'existe pas.
+  static ModeFiltrePub get filtrePub =>
+      (_p == TargetPlatform.android || _p == TargetPlatform.windows)
+          ? ModeFiltrePub.parRequete
+          : ModeFiltrePub.natif;
 
   /// La WebView indique si une navigation vise la page principale ou une
   /// iframe (`NavigationAction.isForMainFrame`). Faux sur Linux (module WPE
@@ -51,4 +54,15 @@ class CapacitesPlateforme {
 
   /// La fenêtre de l'appli peut passer en plein écran (window_manager).
   static bool get fenetre => bureau;
+}
+
+/// Comment la WebView de lecture bloque les régies publicitaires
+/// (voir [CapacitesPlateforme.filtrePub]).
+enum ModeFiltrePub {
+  /// Règles compilées par le moteur (`contentBlockers`).
+  natif,
+
+  /// Chaque requête passe par `FiltrePub.intercepter`
+  /// (`shouldInterceptRequest`).
+  parRequete,
 }
