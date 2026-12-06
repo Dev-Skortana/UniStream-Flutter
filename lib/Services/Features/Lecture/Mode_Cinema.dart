@@ -493,8 +493,17 @@ class ScriptsCinema {
 
 /// « LECTEUR  Moon » et « lecteur moon » désignent le même lecteur : on
 /// compare sans casse, sans espaces ni ponctuation.
-String cleLecteur(String libelle) =>
-    libelle.toLowerCase().replaceAll(RegExp(r'[^a-z0-9àâäéèêëîïôöùûüç]'), '');
+///
+/// Les dates et heures du libellé sont ignorées : JustStream écrit
+/// « Lien 1 : voe Add: 26-11-2026 11:34 HDTV », et la date d'ajout change
+/// d'un épisode à l'autre ; sans cela, le lecteur retenu ne serait jamais
+/// retrouvé à l'épisode suivant.
+String cleLecteur(String libelle) => libelle
+    .toLowerCase()
+    .replaceAll(RegExp(r'\badd\s*:'), ' ')
+    .replaceAll(RegExp(r'\b\d{1,4}[-/.]\d{1,2}[-/.]\d{2,4}\b'), ' ')
+    .replaceAll(RegExp(r'\b\d{1,2}[:h]\d{2}\b'), ' ')
+    .replaceAll(RegExp(r'[^a-z0-9àâäéèêëîïôöùûüç]'), '');
 
 /// Lecteur retenu pour ce site, s'il est dans la page et n'est pas déjà
 /// celui en cours ; sinon null (rien à faire).

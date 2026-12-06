@@ -467,7 +467,9 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   void _recevoirCinema(Object? message) {
     final EtatCinema e = EtatCinema.depuisMessage(message);
     debugPrint("[Cinéma] ${widget.enTete?.site ?? nameSite} : ${e.resume}");
-    if (widget.selecteurs.lecteur != null && e.trouve && e.chemin != 'serveur') {
+    // Avant l'appui sur ▶, l'emplacement du serveur est attendu : pas d'alerte.
+    final attendu = e.chemin == 'emplacement' && widget.selecteurs.emplacement != null;
+    if (widget.selecteurs.lecteur != null && e.trouve && e.chemin != 'serveur' && !attendu) {
       debugPrint("[Cinéma] ${widget.enTete?.site ?? nameSite} : sélecteur du serveur "
           "sans effet sur cette page (${widget.selecteurs.lecteur})");
     }

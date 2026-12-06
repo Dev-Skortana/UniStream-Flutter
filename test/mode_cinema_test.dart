@@ -85,6 +85,10 @@ void main() {
     test('clé sans casse ni ponctuation', () {
       expect(cleLecteur('LECTEUR  Moon'), cleLecteur('lecteur moon'));
       expect(cleLecteur('Lecteur 2 · Sendvid (HS)'), 'lecteur2sendvidhs');
+      // JustStream : la date d'ajout change d'un épisode à l'autre
+      expect(cleLecteur('Lien 1 : voe Add: 26-11-2026 11:34 HDTV'),
+          cleLecteur('Lien 1 : voe Add: 06-12-2026 00:20 HDTV'));
+      expect(cleLecteur('Lien 1 : voe Add: 26-11-2026 11:34 HDTV'), 'lien1voehdtv');
     });
 
     test('le retenu est choisi s\'il est dans la page et pas déjà actif', () {
