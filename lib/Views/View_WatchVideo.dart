@@ -778,6 +778,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     if (_episodeSelectionne || widget.RequestEpisode.isEmpty) return;
     final InAppWebViewController? controller = _webViewController;
     if (!mounted || controller == null) return;
+    // Un seul essai à la fois (onLoadStop arrive parfois deux fois).
     _episodeSelectionne = true;
 
     final String script;
@@ -790,7 +791,9 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
         (function() {
           var select = document.evaluate(${jsonEncode(xpathSelect)}, document, null,
               XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
-          if (!select) return false;
+          // Anime-sama remplit la liste en JavaScript après le chargement :
+          // tant que l'option voulue n'existe pas, on réessaie plus tard.
+          if (!select || select.options.length <= $index) return false;
           select.selectedIndex = $index;
           select.dispatchEvent(new Event('change', { bubbles: true }));
           return true;
@@ -808,15 +811,32 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
       """;
     }
 
-    try {
-      final dynamic ok = await controller.evaluateJavascript(source: script);
-      if (ok != true) {
-        debugPrint("[Lecture] épisode introuvable dans la page "
-            "(${widget.RequestEpisode})");
+    // La liste ou le bouton de l'épisode peut apparaître après la fin du
+    // chargement : nouvel essai toutes les 500 ms, pendant 10 s au plus.
+    final Stopwatch chrono = Stopwatch()..start();
+    while (true) {
+      try {
+        final dynamic ok = await controller.evaluateJavascript(source: script);
+        if (ok == true) {
+          if (chrono.elapsed >= const Duration(milliseconds: 500)) {
+            debugPrint("[Lecture] épisode sélectionné après "
+                "${(chrono.elapsedMilliseconds / 1000).toStringAsFixed(1)} s");
+          }
+          return;
+        }
+      } catch (e) {
+        // L'écran a pu être quitté pendant l'exécution du script.
+        debugPrint("[Lecture] sélection de l'épisode impossible : $e");
+        return;
       }
-    } catch (e) {
-      // L'écran a pu être quitté pendant l'exécution du script.
-      debugPrint("[Lecture] sélection de l'épisode impossible : $e");
+      if (!mounted || _webViewController != controller) return;
+      if (chrono.elapsed >= const Duration(seconds: 10)) {
+        debugPrint("[Lecture] épisode introuvable dans la page après 10 s "
+            "(${widget.RequestEpisode}) : l'épisode affiché peut être un autre");
+        _episodeSelectionne = false; // un rechargement de la page pourra réessayer
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
     }
   }
 
