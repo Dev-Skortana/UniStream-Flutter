@@ -219,6 +219,13 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     if (CapacitesPlateforme.bureau) HardwareKeyboard.instance.addHandler(_clavier);
     _definirSite(widget.UrlSiteVideo);
     _nomDuSite = _nom(nameSite);
+    // Dit si le serveur a fourni des sélecteurs : une trace [Cinéma] restée
+    // sur « heuristique » s'explique alors (champ absent, ou sélecteur périmé).
+    final sel = widget.selecteurs;
+    debugPrint(sel.lecteur == null && sel.boutons == null
+        ? "[Cinéma] $_nomDuSite : aucun sélecteur du serveur"
+        : "[Cinéma] $_nomDuSite : sélecteurs du serveur "
+            "iframe=${sel.lecteur ?? '-'} boutons=${sel.boutons ?? '-'}");
     LecteursRetenus.lire(_siteMemoire).then((r) {
       _retenu = r;
       _appliquerRetenu();
@@ -460,6 +467,10 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   void _recevoirCinema(Object? message) {
     final EtatCinema e = EtatCinema.depuisMessage(message);
     debugPrint("[Cinéma] ${widget.enTete?.site ?? nameSite} : ${e.resume}");
+    if (widget.selecteurs.lecteur != null && e.trouve && e.chemin != 'serveur') {
+      debugPrint("[Cinéma] ${widget.enTete?.site ?? nameSite} : sélecteur du serveur "
+          "sans effet sur cette page (${widget.selecteurs.lecteur})");
+    }
     _minuteurCinema?.cancel();
     if (!mounted || !_cinema) return;
     setState(() {
