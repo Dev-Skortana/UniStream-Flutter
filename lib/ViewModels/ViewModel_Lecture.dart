@@ -159,6 +159,7 @@ class ViewmodelLecture {
     }
     if (_serveurJoignable == false) {
       _raisonServeur = "serveur injoignable";
+      debugPrint("[Lecture] serveur injoignable (déjà constaté) : recherche sur le téléphone");
       return false;
     }
     try {
@@ -172,6 +173,9 @@ class ViewmodelLecture {
       _serveurJoignable ??= await api.sante(delai: delaiSante);
       if (_serveurJoignable != true || generation != _generation) {
         _raisonServeur = "serveur injoignable";
+        if (_serveurJoignable != true) {
+          debugPrint("[Lecture] serveur injoignable : recherche sur le téléphone");
+        }
         return false;
       }
       final reponse = await api.liens(lien.idOeuvre,

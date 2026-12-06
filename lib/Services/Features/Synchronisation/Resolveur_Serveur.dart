@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 /// Choisit l'adresse du serveur joignable parmi [candidats] (ordre = priorité).
@@ -43,18 +44,26 @@ class ResolveurServeur {
       if (await tests[i]) {
         _choisie = candidats[i];
         _choisieLe = DateTime.now();
+        debugPrint("[Serveur] adresse retenue : $_choisie");
         return _choisie;
       }
     }
     invalider();
+    debugPrint("[Serveur] aucune adresse ne répond (${candidats.join(', ')})");
     return null;
   }
 
   Future<bool> _repond(String base) async {
     try {
       final r = await _client.get(Uri.parse('$base/v1/sante')).timeout(delaiTest);
-      return r.statusCode < 500; // 401 = joignable ; 502 = proxy OK mais API tombée
-    } catch (_) {
+      final ok = r.statusCode < 500; // 401 = joignable ; 502 = proxy OK mais API tombée
+      if (!ok) debugPrint("[Serveur] $base : HTTP ${r.statusCode}");
+      return ok;
+    } on TimeoutException {
+      debugPrint("[Serveur] $base : pas de réponse en ${delaiTest.inSeconds} s");
+      return false;
+    } catch (e) {
+      debugPrint("[Serveur] $base : $e");
       return false;
     }
   }
