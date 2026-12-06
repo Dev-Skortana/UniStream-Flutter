@@ -46,6 +46,15 @@ void main() {
       expect(SelecteursLecture.depuisJson(null).lecteur, isNull);
     });
 
+    test('emplacement facultatif (bloc du bouton ▶ avant le lecteur)', () {
+      final s = SelecteursLecture.depuisJson(
+          {'iframe': '#c iframe', 'emplacement': ' #episode-player-container '});
+      expect(s.emplacement, '#episode-player-container');
+      expect(s.vide, isFalse);
+      expect(s.versJson()['emplacement'], '#episode-player-container');
+      expect(SelecteursLecture.depuisJson({'iframe': ''}).vide, isTrue);
+    });
+
     test('portés par la source, et gardés quand deux domaines fusionnent', () {
       Map<String, dynamic> src(String page) => {
             'site': 'JustStream',

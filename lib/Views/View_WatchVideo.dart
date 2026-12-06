@@ -222,10 +222,10 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     // Dit si le serveur a fourni des sélecteurs : une trace [Cinéma] restée
     // sur « heuristique » s'explique alors (champ absent, ou sélecteur périmé).
     final sel = widget.selecteurs;
-    debugPrint(sel.lecteur == null && sel.boutons == null
+    debugPrint(sel.vide
         ? "[Cinéma] $_nomDuSite : aucun sélecteur du serveur"
-        : "[Cinéma] $_nomDuSite : sélecteurs du serveur "
-            "iframe=${sel.lecteur ?? '-'} boutons=${sel.boutons ?? '-'}");
+        : "[Cinéma] $_nomDuSite : sélecteurs du serveur iframe=${sel.lecteur ?? '-'} "
+            "boutons=${sel.boutons ?? '-'} emplacement=${sel.emplacement ?? '-'}");
     LecteursRetenus.lire(_siteMemoire).then((r) {
       _retenu = r;
       _appliquerRetenu();

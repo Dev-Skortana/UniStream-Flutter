@@ -16,11 +16,17 @@ class SelecteursLecture {
   /// Les boutons qui changent de lecteur (« .server-list li »).
   final String? boutons;
 
-  const SelecteursLecture({this.lecteur, this.boutons});
+  /// Le bloc à montrer tant que le lecteur n'existe pas encore, bouton ▶
+  /// du site compris (« #player-container ») : sur certains sites, l'iframe
+  /// n'est créée qu'après un appui sur ce bouton.
+  final String? emplacement;
+
+  const SelecteursLecture({this.lecteur, this.boutons, this.emplacement});
 
   static const aucun = SelecteursLecture();
 
-  /// Champ `lecture` d'une source du serveur : `{"iframe": "…", "boutons": "…"}`.
+  /// Champ `lecture` d'une source du serveur :
+  /// `{"iframe": "…", "boutons": "…", "emplacement": "…"}`, chaque clé facultative.
   factory SelecteursLecture.depuisJson(Object? j) {
     if (j is! Map) return aucun;
     String? texte(Object? v) {
@@ -28,10 +34,16 @@ class SelecteursLecture {
       return t.isEmpty ? null : t;
     }
 
-    return SelecteursLecture(lecteur: texte(j['iframe']), boutons: texte(j['boutons']));
+    return SelecteursLecture(
+        lecteur: texte(j['iframe']),
+        boutons: texte(j['boutons']),
+        emplacement: texte(j['emplacement']));
   }
 
-  Map<String, String?> versJson() => {'iframe': lecteur, 'boutons': boutons};
+  bool get vide => lecteur == null && boutons == null && emplacement == null;
+
+  Map<String, String?> versJson() =>
+      {'iframe': lecteur, 'boutons': boutons, 'emplacement': emplacement};
 }
 
 /// Un bouton de lecteur trouvé sur la page.
@@ -161,7 +173,7 @@ class ScriptsCinema {
   if (window.__usCinema) return;
   var CONF = ${jsonEncode(selecteurs.versJson())};
   var DUREE = 6000;
-  var MOTS = /lecteur|serveur|server|player|uqload|vidoza|voe|dood|streamtape|filemoon|vidmoly|sibnet|sendvid|myvi|mixdrop|netu|upstream|lulu|smooth|veev|vidguard|streamwish|vudeo|fembed|hydrax|moon|\\bvk\\b|ok\\.ru/i;
+  var MOTS = /lecteur|serveur|server|servidor|player|uqload|vidoza|voe|dood|streamtape|filemoon|vidmoly|sibnet|sendvid|myvi|mixdrop|netu|upstream|lulu|smooth|veev|vidguard|streamwish|vudeo|fembed|hydrax|moon|\\bvk\\b|ok\\.ru/i;
   var html = document.documentElement;
   var debut = Date.now(), fin = debut + DUREE;
   var lecteur = null, chemin = null, groupe = [], dernier = '', actif = false, minuteur = null, observateur = null, veille = null, veilleServeur = null;
@@ -214,6 +226,9 @@ class ScriptsCinema {
   var NOM_LECTEUR = /player|lecteur|video|iframe/i;
   var NOM_EXCLU = /over|under|\bads?\b|pub|banner|popup|modal|list|menu|nav|control|tabs?\b|thumb|related|comment/i;
   function emplacement() {
+    if (CONF.emplacement) {
+      try { var e = document.querySelector(CONF.emplacement); if (e) return e; } catch (x) {}
+    }
     var c = [], tous = document.querySelectorAll('[id],[class]');
     for (var i = 0; i < tous.length; i++) {
       var el = tous[i];
@@ -269,6 +284,9 @@ class ScriptsCinema {
         // le site a remplacé l'emplacement : courte nouvelle recherche
         finVeille(); lecteur = null; chercher(4000); return;
       }
+      // le lecteur désigné par le serveur d'abord (créé après l'appui sur ▶)
+      var srv = parServeur();
+      if (srv && srv !== lecteur) { finVeille(); finVeilleServeur(); promouvoir(srv, 'serveur'); signaler(); return; }
       var reel = lecteurReel(zone);
       if (reel && reel !== lecteur) { finVeille(); promouvoir(reel); signaler(); }
     });
@@ -293,7 +311,7 @@ class ScriptsCinema {
   }
 
   function estActif(el) {
-    var sel = '.active,.selected,.current,.on,[aria-selected="true"],[aria-pressed="true"]';
+    var sel = '.active,.is-active,.selected,.current,.on,[aria-selected="true"],[aria-pressed="true"]';
     return !!(el.matches(sel) || (el.parentElement && el.parentElement.matches(sel)));
   }
 
