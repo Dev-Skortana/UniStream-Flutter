@@ -164,7 +164,7 @@ class ScriptsCinema {
   var MOTS = /lecteur|serveur|server|player|uqload|vidoza|voe|dood|streamtape|filemoon|vidmoly|sibnet|sendvid|myvi|mixdrop|netu|upstream|lulu|smooth|veev|vidguard|streamwish|vudeo|fembed|hydrax|moon|\\bvk\\b|ok\\.ru/i;
   var html = document.documentElement;
   var debut = Date.now(), fin = debut + DUREE;
-  var lecteur = null, chemin = null, groupe = [], dernier = '', actif = false, minuteur = null, observateur = null, veille = null;
+  var lecteur = null, chemin = null, groupe = [], dernier = '', actif = false, minuteur = null, observateur = null, veille = null, veilleServeur = null;
 
   // Le pont vers l'appli (window.flutter_inappwebview) peut arriver après ce
   // script (WebView2, Windows) : le dernier message est gardé et envoyé dès
@@ -248,9 +248,11 @@ class ScriptsCinema {
   }
 
   // L'emplacement cède sa place au lecteur que le site y a chargé.
-  function promouvoir(reel) {
-    lecteur.removeAttribute('data-us-lecteur');
-    lecteur = reel; chemin = 'heuristique';
+  function promouvoir(reel, par) {
+    if (lecteur) lecteur.removeAttribute('data-us-lecteur');
+    lecteur = reel; chemin = par || 'heuristique';
+    html.classList.add('us-cinema');
+    html.classList.remove('us-attente');
     lecteur.setAttribute('data-us-lecteur', '1');
     masquerAutour();
   }
@@ -275,10 +277,15 @@ class ScriptsCinema {
   }
   function finVeille() { if (veille) { veille.disconnect(); veille = null; } }
 
+  // Le lecteur désigné par le serveur, s'il est déjà dans la page.
+  function parServeur() {
+    if (!CONF.iframe) return null;
+    try { return document.querySelector(CONF.iframe); } catch (x) { return null; }
+  }
+
   function trouverLecteur() {
-    if (CONF.iframe) {
-      try { var e = document.querySelector(CONF.iframe); if (e) return { el: e, chemin: 'serveur' }; } catch (x) {}
-    }
+    var e = parServeur();
+    if (e) return { el: e, chemin: 'serveur' };
     var reel = lecteurReel();
     if (reel) return { el: reel, chemin: 'heuristique' };
     var place = emplacement();
@@ -346,6 +353,12 @@ class ScriptsCinema {
   function verifier() {
     if (!actif) return;
     if (lecteur && !document.contains(lecteur)) lecteur = null; // remplacé par le site
+    // Le lecteur du serveur peut être inséré par le site après un premier
+    // choix (Flemmix le crée en JavaScript) : il remplace alors tout autre.
+    if (lecteur && chemin !== 'serveur') {
+      var s = parServeur();
+      if (s && s !== lecteur) promouvoir(s, 'serveur');
+    }
     // Emplacement : dès que le site y charge son lecteur (après le clic sur
     // play), c'est ce lecteur qui passe en grand.
     if (lecteur && chemin === 'emplacement') {
@@ -376,7 +389,27 @@ class ScriptsCinema {
     }
     // le clic sur play peut tarder : veille légère sur l'emplacement
     if (actif) surveillerEmplacement();
+    if (actif) attendreServeur();
   }
+
+  // Sélecteur du serveur pas encore trouvé à la fin de la recherche : on
+  // l'attend encore 60 s au plus, en ne réagissant qu'aux changements de la
+  // page (pas de boucle), puis on abandonne.
+  function attendreServeur() {
+    if (veilleServeur || !CONF.iframe || chemin === 'serveur' || !window.MutationObserver) return;
+    var attente = null;
+    veilleServeur = new MutationObserver(function () {
+      if (attente) return;
+      attente = setTimeout(function () {
+        attente = null;
+        var s = parServeur();
+        if (s && s !== lecteur) { finVeille(); finVeilleServeur(); promouvoir(s, 'serveur'); signaler(); }
+      }, 250);
+    });
+    veilleServeur.observe(html, { childList: true, subtree: true });
+    setTimeout(finVeilleServeur, 60000);
+  }
+  function finVeilleServeur() { if (veilleServeur) { veilleServeur.disconnect(); veilleServeur = null; } }
 
   function chercher(duree) {
     actif = true;
