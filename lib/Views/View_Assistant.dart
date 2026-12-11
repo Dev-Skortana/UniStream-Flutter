@@ -67,6 +67,7 @@ class ViewAssistantState extends State<ViewAssistant> {
   }
 
   static String _plateforme(double largeur) {
+    if (CapacitesPlateforme.tv) return 'tv'; // le serveur y fait des réponses plus courtes
     if (CapacitesPlateforme.bureau) return 'pc';
     return largeur >= MiseEnPage.moyenne ? 'tablette' : 'telephone';
   }

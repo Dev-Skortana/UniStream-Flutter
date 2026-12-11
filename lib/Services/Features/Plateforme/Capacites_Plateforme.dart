@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 /// Ce que l'appli sait faire sur la plateforme où elle tourne.
 ///
@@ -12,6 +13,26 @@ class CapacitesPlateforme {
   CapacitesPlateforme._();
 
   static TargetPlatform get _p => defaultTargetPlatform;
+
+  static bool _tv = false;
+
+  /// Android TV / Google TV (`FEATURE_LEANBACK`), lu une fois au démarrage par [detecterTv].
+  /// Une TV reste « mobile » pour le reste (Android) : seule la saisie change.
+  static bool get tv => _tv && _p == TargetPlatform.android;
+
+  /// À appeler dans main(), avant le premier écran. Sans réponse du canal natif : pas une TV.
+  static Future<void> detecterTv() async {
+    if (kIsWeb || _p != TargetPlatform.android) return;
+    try {
+      _tv = await const MethodChannel('unistream/plateforme').invokeMethod<bool>('estTv') ?? false;
+    } catch (e) {
+      debugPrint('[Plateforme] détection de la TV impossible : $e');
+    }
+    debugPrint('[Plateforme] TV : $_tv');
+  }
+
+  @visibleForTesting
+  static set tvPourLesTests(bool v) => _tv = v;
 
   /// Téléphone ou tablette (Android, iOS).
   static bool get mobile =>
@@ -56,15 +77,16 @@ class CapacitesPlateforme {
   static bool get fenetre => bureau;
 
   /// Question à la voix (speech_to_text : reconnaissance vocale du système).
-  /// Pas sur Linux, que le package ne gère pas.
-  static bool get voixEntree => (mobile || bureau) && _p != TargetPlatform.linux;
+  /// Pas sur Linux, que le package ne gère pas. Pas sur TV : le micro de la télécommande appartient à
+  /// l'Assistant Google, une appli n'en reçoit pas le son (essai du 11/12 sur le Mi TV Stick).
+  static bool get voixEntree => (mobile || bureau) && _p != TargetPlatform.linux && !tv;
 
   /// Réponse lue à voix haute (flutter_tts : synthèse vocale du système).
   /// Pas sur Linux non plus.
   static bool get voixSortie => (mobile || bureau) && _p != TargetPlatform.linux;
 
-  /// Raccourci sur l'icône de l'appli (quick_actions : appui long, Android et iOS).
-  static bool get raccourcisIcone => mobile;
+  /// Raccourci sur l'icône de l'appli (quick_actions : appui long, Android et iOS ; pas les lanceurs TV).
+  static bool get raccourcisIcone => mobile && !tv;
 }
 
 /// Comment la WebView de lecture bloque les régies publicitaires

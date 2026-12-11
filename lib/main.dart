@@ -23,6 +23,8 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // PC : plein écran de la fenêtre depuis l'écran de lecture.
   if (CapacitesPlateforme.fenetre) await windowManager.ensureInitialized();
+  // Android TV : pas de micro pour l'assistant (voir CapacitesPlateforme.voixEntree).
+  await CapacitesPlateforme.detecterTv();
   // Config passée au lancement (--dart-define-from-file=config.json) : sans
   // elle, l'appli bascule en silence sur la recherche du téléphone.
   debugPrint("[Config] ${ApiUnistreamConfig.resume()}");
