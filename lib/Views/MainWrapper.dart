@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:unistream/ViewModels/ViewModel_Assistant.dart';
 import 'package:unistream/Views/Helpers/Mise_En_Page.dart';
 import 'package:unistream/Views/Templates/Bouton_Theme.dart';
+import 'package:unistream/Views/Templates/Icone_Assistant.dart';
 import 'package:unistream/Views/View_Accueil.dart';
 import 'package:unistream/Views/View_Ajout_Oeuvre.dart';
+import 'package:unistream/Views/View_Assistant.dart';
 import 'package:unistream/Views/View_Bibliotheque.dart';
 import 'package:unistream/Views/View_Outils.dart';
-import 'package:unistream/Views/View_Synchronisation.dart';
 
 /// Écran racine : 3 onglets (Accueil · Bibliothèque · Outils).
 /// Animer / Drama / Série / Film sont regroupés dans la Bibliothèque,
@@ -97,10 +99,16 @@ class MainWrapperState extends State<MainWrapper> {
             tooltip: 'Ajouter depuis le serveur',
             onPressed: () => _ouvrir(const ViewAjoutOeuvre()),
           ),
-          IconButton(
-            icon: const Icon(Icons.sync),
-            tooltip: 'Synchronisation',
-            onPressed: () => _ouvrir(const ViewSynchronisation()),
+          // Synchronisation est dans Outils (décision du 11/12) : sa place va à l'assistant.
+          ValueListenableBuilder<bool>(
+            valueListenable: DisponibiliteAssistant.disponible,
+            builder: (context, disponible, _) => disponible
+                ? IconButton(
+                    icon: const IconeAssistant(),
+                    tooltip: 'Assistant',
+                    onPressed: () => _ouvrir(const ViewAssistant()),
+                  )
+                : const SizedBox.shrink(),
           ),
           const BoutonTheme(),
         ],

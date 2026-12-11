@@ -11,6 +11,7 @@ import 'package:unistream/Services/Features/Assistant/Assembleur_Reponse.dart';
 import 'package:unistream/Services/Features/Assistant/Faux_Flux_Assistant.dart';
 import 'package:unistream/Services/Features/Assistant/Requete_Assistant.dart';
 import 'package:unistream/Services/Features/Assistant/Source_Assistant.dart';
+import 'package:unistream/Services/Features/Bibliotheque/Filtre_Bibliotheque.dart';
 import 'package:unistream/Services/Features/Bibliotheque/Lecture_Bibliotheque.dart';
 import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
 
@@ -51,6 +52,7 @@ class ViewmodelAssistant {
 
   StreamSubscription<EvenementSse>? _abonnement;
   Timer? _silence;
+  Timer? _finPause; // efface le bandeau 429 à l'heure dite
   int _requete = 0; // numéro de la question en cours : un évènement d'une question annulée est ignoré
 
   ViewmodelAssistant({
@@ -97,11 +99,31 @@ class ViewmodelAssistant {
 
   bool possedee(VersionTrouvee v) => ConvertisseurAjout.possedee(v, bibliotheque.value);
 
+  /// L'œuvre de la bibliothèque reliée à cette fiche (Oeuvres_Liens), pour ouvrir son Détail ; null si
+  /// elle n'y est pas. Lu à la demande : seulement au toucher d'un bouton « Reprendre » ou « Voir ».
+  Future<OeuvreBibliotheque?> oeuvreLocale(VersionTrouvee? v, String cle) async {
+    final liens = await OeuvreLienManager().getList();
+    final titres = {
+      for (final l in liens)
+        if (l['Cle_Fiche'] == cle || (v != null && l['Id_Oeuvre'] == v.idOeuvre)) l['Titre'] as String
+    };
+    if (titres.isEmpty) return null;
+    final contenu = await LectureBibliotheque.toutes();
+    return contenu.oeuvres.where((o) => titres.contains(o.video.titre)).firstOrNull;
+  }
+
+  /// Rafraîchit « Dans ta biblio » après un ajout fait depuis l'assistant.
+  Future<void> rechargerBibliotheque() async {
+    try {
+      bibliotheque.value = await AjoutOeuvreManager().etatBibliotheque();
+    } catch (_) {}
+  }
+
   /// Vrai quand une question peut partir maintenant (pas de réponse en cours, pas de pause 429).
+  /// Sans effet de bord : la vue l'appelle pendant sa construction.
   bool get peutEnvoyer {
     final p = enPauseJusqua.value;
-    if (p != null && !_maintenant().isBefore(p)) enPauseJusqua.value = null; // pause échue
-    return !enCours.value && enPauseJusqua.value == null;
+    return !enCours.value && (p == null || !_maintenant().isBefore(p));
   }
 
   Future<void> envoyer(String texte, {SaisieAssistant saisie = SaisieAssistant.texte}) async {
@@ -111,6 +133,7 @@ class ViewmodelAssistant {
     final historique = echanges.value;
     enCours.value = true;
     indisponible.value = null;
+    enPauseJusqua.value = null; // pause échue (peutEnvoyer l'a vérifié)
     echanges.value = [...historique, EchangeAssistant(q, saisie, const ReponseAssistant())];
     _armerSilence(numero);
 
@@ -191,7 +214,10 @@ class ViewmodelAssistant {
 
   void _refus(ApiUnistreamException e) {
     if (e.statut == 429) {
-      enPauseJusqua.value = _maintenant().add(e.reessayerDans ?? const Duration(hours: 1));
+      final duree = e.reessayerDans ?? const Duration(hours: 1);
+      enPauseJusqua.value = _maintenant().add(duree);
+      _finPause?.cancel();
+      _finPause = Timer(duree, () => enPauseJusqua.value = null);
     } else {
       indisponible.value = Indisponibilite(e.message, statut: e.statut);
     }
@@ -224,6 +250,7 @@ class ViewmodelAssistant {
   void dispose() {
     _requete++;
     _silence?.cancel();
+    _finPause?.cancel();
     unawaited(_abonnement?.cancel());
     for (final n in [echanges, enCours, indisponible, enPauseJusqua, bibliotheque]) {
       n.dispose();

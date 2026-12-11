@@ -8,7 +8,10 @@ import 'package:unistream/ViewModels/ViewModel_Ajout_Oeuvre.dart';
 /// Écran « Ajouter depuis le serveur » : rechercher une œuvre dans l'index, choisir la version (site, VF/VOSTFR),
 /// vérifier ce qui sera ajouté, puis l'ajouter. Toute la logique est dans ViewmodelAjoutOeuvre.
 class ViewAjoutOeuvre extends StatefulWidget {
-  const ViewAjoutOeuvre({super.key});
+  /// Recherche lancée à l'ouverture (bouton « Ajouter » de l'assistant) ; l'utilisateur choisit
+  /// ensuite la version et confirme, comme d'habitude.
+  final String? rechercheInitiale;
+  const ViewAjoutOeuvre({super.key, this.rechercheInitiale});
 
   @override
   State<ViewAjoutOeuvre> createState() => ViewAjoutOeuvreState();
@@ -38,6 +41,11 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
     _viewmodel.then((vm) {
       _vm = vm;
       vm.message.addListener(() => _afficherMessage(vm));
+      final q = widget.rechercheInitiale?.trim();
+      if (q != null && q.isNotEmpty) {
+        _recherche.text = q;
+        vm.rechercher(q);
+      }
     });
   }
 
