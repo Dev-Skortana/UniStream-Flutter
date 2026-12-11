@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:unistream/Services/Features/Assistant/Lecteur_Vocal.dart';
 import 'package:unistream/Services/Features/Assistant/Raccourci_Assistant.dart';
 import 'package:unistream/ViewModels/ViewModel_Assistant.dart';
 import 'package:unistream/Views/Helpers/Mise_En_Page.dart';
@@ -62,6 +63,7 @@ class MainWrapperState extends State<MainWrapper> {
   void initState() {
     super.initState();
     DisponibiliteAssistant.verifier();
+    ReglageLecture.charger();
     // appui long sur l'icône de l'appli : l'assistant, écoute lancée
     RaccourciAssistant.installer(() {
       if (mounted) _ouvrir(const ViewAssistant(ecouter: true));

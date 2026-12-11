@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:unistream/Models/Ajout_Oeuvre.dart';
 import 'package:unistream/Models/Assistant.dart';
+import 'package:unistream/Services/Features/Assistant/Lecteur_Vocal.dart';
+import 'package:unistream/Services/Features/Assistant/Narration.dart';
 import 'package:unistream/Services/Features/Assistant/Presentation_Assistant.dart';
 import 'package:unistream/Services/Features/Assistant/Source_Assistant.dart';
 import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
@@ -37,6 +41,11 @@ class ViewAssistantState extends State<ViewAssistant> {
   ));
   final ScrollController _defilement = ScrollController();
 
+  // Voix en sortie : la réponse en cours est lue au fil de son arrivée quand [_lireEnCours].
+  final LecteurVocal _lecteur = LecteurVocal();
+  late final NarrateurReponse _narrateur = NarrateurReponse(_lecteur.dire);
+  bool _lireEnCours = false;
+
   static const _suggestions = [
     'Un anime court pour ce soir',
     'Quoi de neuf cette semaine ?',
@@ -52,6 +61,7 @@ class ViewAssistantState extends State<ViewAssistant> {
       ..then((vm) {
         _vm = vm;
         vm.echanges.addListener(_suivreLeBas);
+        vm.echanges.addListener(() => _narrer(vm));
         if (widget.ecouter && CapacitesPlateforme.voixEntree && mounted) _parler(vm);
       });
   }
@@ -63,6 +73,7 @@ class ViewAssistantState extends State<ViewAssistant> {
 
   @override
   void dispose() {
+    _lecteur.dispose();
     _vm?.dispose();
     _saisie.dispose();
     _defilement.dispose();
@@ -83,15 +94,53 @@ class ViewAssistantState extends State<ViewAssistant> {
   /// Question à la voix : l'écran d'écoute rend le texte relu, envoyé comme dicté.
   Future<void> _parler(ViewmodelAssistant vm) async {
     if (!vm.peutEnvoyer) return;
+    await _lecteur.arreter(); // on ne parle pas en même temps que l'assistant
+    if (!mounted) return;
     final texte = await ViewEcoute.ouvrir(context);
-    if (texte != null && mounted) await vm.envoyer(texte, saisie: SaisieAssistant.voix);
+    if (texte == null || !mounted) return;
+    _preparerLecture(SaisieAssistant.voix);
+    await vm.envoyer(texte, saisie: SaisieAssistant.voix);
   }
 
   void _envoyer(ViewmodelAssistant vm) {
     final q = _saisie.text.trim();
     if (q.isEmpty || !vm.peutEnvoyer) return;
     _saisie.clear();
+    _preparerLecture(SaisieAssistant.texte);
     vm.envoyer(q);
+  }
+
+  /// Nouvelle question : la voix se tait, et la réponse qui vient sera lue ou non selon le réglage.
+  void _preparerLecture(SaisieAssistant saisie) {
+    unawaited(_lecteur.arreter());
+    _narrateur.reinitialiser();
+    _lireEnCours = CapacitesPlateforme.voixSortie && Narration.doitLire(ReglageLecture.mode.value, saisie);
+  }
+
+  void _narrer(ViewmodelAssistant vm) {
+    if (!_lireEnCours || vm.echanges.value.isEmpty) return;
+    _narrateur.suivre(vm.echanges.value.last.reponse);
+  }
+
+  Future<void> _reessayer(ViewmodelAssistant vm) async {
+    final dernier = vm.echanges.value.lastOrNull;
+    if (dernier != null) _preparerLecture(dernier.saisie);
+    await vm.reessayer();
+  }
+
+  void _arreter(ViewmodelAssistant vm) {
+    vm.annuler();
+    unawaited(_lecteur.arreter());
+  }
+
+  /// Bouton haut-parleur : relit toute la réponse (ou coupe la voix si elle parle).
+  void _relire(ReponseAssistant r) {
+    if (_lecteur.parle.value) {
+      unawaited(_lecteur.arreter());
+      return;
+    }
+    _lireEnCours = false; // la réponse en cours n'enchaîne pas derrière
+    NarrateurReponse.phrasesDe(r).forEach(_lecteur.dire);
   }
 
   @override
@@ -115,7 +164,10 @@ class ViewAssistantState extends State<ViewAssistant> {
           IconButton(
             icon: const Icon(Icons.edit_note),
             tooltip: 'Nouvelle conversation',
-            onPressed: () => _vm?.nouvelleConversation(),
+            onPressed: () {
+              unawaited(_lecteur.arreter());
+              _vm?.nouvelleConversation();
+            },
           ),
         ],
       ),
@@ -280,8 +332,18 @@ class ViewAssistantState extends State<ViewAssistant> {
             child: Text(etat, style: TextStyle(fontSize: 12, color: c.error)),
           ),
           if (derniere && !vm.enCours.value && vm.peutEnvoyer)
-            TextButton(onPressed: vm.reessayer, child: const Text('Réessayer')),
+            TextButton(onPressed: () => _reessayer(vm), child: const Text('Réessayer')),
         ]),
+      if (CapacitesPlateforme.voixSortie && r.terminee && Narration.texteALire(r).isNotEmpty)
+        ValueListenableBuilder<bool>(
+          valueListenable: _lecteur.parle,
+          builder: (context, parle, _) => IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: Icon(parle ? Icons.stop_circle_outlined : Icons.volume_up_outlined, size: 20),
+            tooltip: parle ? 'Couper la voix' : 'Lire la réponse',
+            onPressed: () => _relire(r),
+          ),
+        ),
     ]);
   }
 
@@ -478,7 +540,7 @@ class ViewAssistantState extends State<ViewAssistant> {
             const SizedBox(width: 8),
             enCours
                 ? IconButton.filledTonal(
-                    onPressed: vm.annuler, icon: const Icon(Icons.stop_rounded), tooltip: 'Arrêter la réponse')
+                    onPressed: () => _arreter(vm), icon: const Icon(Icons.stop_rounded), tooltip: 'Arrêter la réponse')
                 : IconButton.filled(
                     onPressed: libre ? () => _envoyer(vm) : null,
                     icon: const Icon(Icons.arrow_upward_rounded),
