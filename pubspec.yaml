@@ -49,6 +49,12 @@ dependencies:
   # de la fenêtre.
   url_launcher: ^6.3.1
   window_manager: ^0.4.3
+  # Assistant (11/12) : voix en entrée (reconnaissance du système : Android, iOS, macOS,
+  # Windows ; pas Linux), voix en sortie (synthèse du système : Android, iOS, macOS,
+  # Windows ; pas Linux) et raccourci « Demander à l'assistant » sur l'icône (Android, iOS).
+  speech_to_text: ^7.0.0
+  flutter_tts: ^4.0.0
+  quick_actions: ^1.0.0
   # Packages UniStream : commit figé (un push sur les packages ne change pas l'appli sans le vouloir).
   # Pour travailler sur les packages en local : pubspec_overrides.yaml (hors de git).
   gathering_datas_videos_from_web:

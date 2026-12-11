@@ -54,6 +54,17 @@ class CapacitesPlateforme {
 
   /// La fenêtre de l'appli peut passer en plein écran (window_manager).
   static bool get fenetre => bureau;
+
+  /// Question à la voix (speech_to_text : reconnaissance vocale du système).
+  /// Pas sur Linux, que le package ne gère pas.
+  static bool get voixEntree => (mobile || bureau) && _p != TargetPlatform.linux;
+
+  /// Réponse lue à voix haute (flutter_tts : synthèse vocale du système).
+  /// Pas sur Linux non plus.
+  static bool get voixSortie => (mobile || bureau) && _p != TargetPlatform.linux;
+
+  /// Raccourci sur l'icône de l'appli (quick_actions : appui long, Android et iOS).
+  static bool get raccourcisIcone => mobile;
 }
 
 /// Comment la WebView de lecture bloque les régies publicitaires

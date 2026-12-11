@@ -45,4 +45,19 @@ void main() {
       expect(CapacitesPlateforme.filtrePub, mode, reason: '$p');
     });
   });
+
+  test('Voix : partout sauf Linux ; raccourci d\'icône sur mobile seulement', () {
+    final attendu = {
+      TargetPlatform.android: (true, true),
+      TargetPlatform.iOS: (true, true),
+      TargetPlatform.windows: (true, false),
+      TargetPlatform.macOS: (true, false),
+      TargetPlatform.linux: (false, false),
+    };
+    attendu.forEach((p, a) {
+      debugDefaultTargetPlatformOverride = p;
+      expect((CapacitesPlateforme.voixEntree, CapacitesPlateforme.raccourcisIcone), a, reason: '$p');
+      expect(CapacitesPlateforme.voixSortie, CapacitesPlateforme.voixEntree, reason: '$p');
+    });
+  });
 }
