@@ -78,6 +78,14 @@ void main() {
     expect(js, contains("callHandler('cinema'"));
   });
 
+  test('un <video> nu reçoit les commandes du navigateur en mode cinéma, rendues en page complète', () {
+    final js = ScriptsCinema.fin(const SelecteursLecture());
+    // posées partout où un lecteur est retenu…
+    expect(RegExp(r"setAttribute\('data-us-lecteur', '1'\);\s*rendreCommandes\(lecteur\)").allMatches(js).length, 2);
+    // …et retirées en page complète (le site y a ses propres commandes)
+    expect(js, contains("html.classList.remove('us-cinema', 'us-attente');\n      retirerCommandes();"));
+  });
+
   group('lecteur retenu par site', () {
     LecteurSite l(int i, String nom, {bool actif = false}) =>
         LecteurSite(index: i, libelle: nom, actif: actif);

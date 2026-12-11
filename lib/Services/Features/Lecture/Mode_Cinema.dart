@@ -262,6 +262,21 @@ class ScriptsCinema {
     }
   }
 
+  // Un <video> nu dans un lecteur maison (Anime-Ultime) : ses commandes sont
+  // des voisins, donc masquées avec le reste. On lui rend les commandes du
+  // navigateur : lecture, avance, sous-titres (<track>) et plein écran, qui
+  // passe par onEnterFullscreen comme celui d'une iframe. Retirées en page
+  // complète, où le site a les siennes.
+  function rendreCommandes(el) {
+    if (!el || el.tagName !== 'VIDEO' || el.controls) return;
+    el.controls = true;
+    el.setAttribute('data-us-commandes', '1');
+  }
+  function retirerCommandes() {
+    var v = document.querySelectorAll('video[data-us-commandes]');
+    for (var i = 0; i < v.length; i++) { v[i].controls = false; v[i].removeAttribute('data-us-commandes'); }
+  }
+
   // L'emplacement cède sa place au lecteur que le site y a chargé.
   function promouvoir(reel, par) {
     if (lecteur) lecteur.removeAttribute('data-us-lecteur');
@@ -269,6 +284,7 @@ class ScriptsCinema {
     html.classList.add('us-cinema');
     html.classList.remove('us-attente');
     lecteur.setAttribute('data-us-lecteur', '1');
+    rendreCommandes(lecteur);
     masquerAutour();
   }
 
@@ -388,6 +404,7 @@ class ScriptsCinema {
       if (r) {
         lecteur = r.el; chemin = r.chemin;
         lecteur.setAttribute('data-us-lecteur', '1');
+        rendreCommandes(lecteur);
         html.classList.add('us-cinema');
         html.classList.remove('us-attente');
       }
@@ -466,12 +483,15 @@ class ScriptsCinema {
       finVeille();
       arreter();
       html.classList.remove('us-cinema', 'us-attente');
+      retirerCommandes();
       window.__usModeCinema = false;
     },
     cinema: function () {
       window.__usModeCinema = true;
       dernier = '';
-      if (lecteur && document.contains(lecteur)) { actif = true; html.classList.add('us-cinema'); signaler(); return; }
+      if (lecteur && document.contains(lecteur)) {
+        actif = true; html.classList.add('us-cinema'); rendreCommandes(lecteur); signaler(); return;
+      }
       lecteur = null;
       html.classList.add('us-attente');
       chercher(DUREE);
