@@ -7,13 +7,24 @@ import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
 /// Source jouée sur le téléphone, sans serveur : rejoue des scénarios qui suivent le contrat
 /// `/v1/assistant`, pour construire et tester l'écran avant que la route existe.
 ///
+/// « cherche naruto », « trouve … », « où regarder … » : VRAIE recherche dans l'index (`/v1/rechercher`)
+/// quand le serveur est configuré. Le texte autour reste écrit d'avance : sans modèle, rien ne comprend
+/// la question ; seule la recherche est réelle.
+///
 /// Mots-clés dans la question pour voir les cas difficiles :
 /// `#limite` (429) · `#panne` (503) · `#muet` (aucun évènement : 15 s puis abandon) ·
 /// `#coupe` (fin limite_duree) · `#erreur` (évènement erreur) · `#inconnu` (évènements que l'appli ignore).
 class FauxFluxAssistant implements SourceAssistant {
   /// Pause entre deux évènements (raccourcie dans les tests).
   final Duration pas;
-  FauxFluxAssistant({this.pas = const Duration(milliseconds: 220)});
+  final ApiUnistream? _api;
+  FauxFluxAssistant({this.pas = const Duration(milliseconds: 220), ApiUnistream? api}) : _api = api;
+
+  /// « cherche naruto », « trouve Frieren ? », « où regarder dr stone » → le titre cherché.
+  static final _demandeRecherche =
+      RegExp(r'^\s*(?:cherche|recherche|trouve|o[uù] (?:regarder|voir))\s+(.+?)\s*\??\s*$', caseSensitive: false);
+
+  static String? titreCherche(String question) => _demandeRecherche.firstMatch(question)?.group(1);
 
   @override
   Future<Stream<EvenementSse>> demander(Map<String, dynamic> corps) async {
@@ -28,7 +39,35 @@ class FauxFluxAssistant implements SourceAssistant {
       throw ApiUnistreamException('Erreur du serveur UniStream (HTTP 503) : aucun modèle disponible', statut: 503);
     }
     if (q.contains('#muet')) return StreamController<EvenementSse>().stream; // ne se ferme jamais
+    final titre = titreCherche('${messages.last['content']}');
+    if (titre != null && _api != null) return _jouer(await _recherche(titre)); // refus du serveur : levé ici
     return _jouer(_scenario(q));
+  }
+
+  /// Une fiche par œuvre (la mieux classée), 6 au plus : le format des cartes est celui de /v1/rechercher.
+  Future<List<EvenementSse>> _recherche(String titre) async {
+    final r = await _api!.rechercher(titre, limite: 60);
+    final parOeuvre = <Object?, Map<String, dynamic>>{};
+    for (final x in r.resultats) {
+      final m = (x as Map).cast<String, dynamic>();
+      parOeuvre.putIfAbsent(m['oeuvre_id'], () => m);
+    }
+    final cartes = parOeuvre.values.take(6).toList();
+    return [
+      const EvenementSse('debut', {'id': 'faux-recherche'}),
+      EvenementSse('etape', {'outil': 'recherche', 'libelle': 'Je cherche « $titre » dans l\'index…'}),
+      if (cartes.isEmpty)
+        ..._texte('Rien pour « $titre » dans l\'index. Essaie un autre titre, ou son nom japonais ou anglais.')
+      else ...[
+        ..._texte(parOeuvre.length > cartes.length
+            ? 'Pour « $titre », l\'index donne ${parOeuvre.length} œuvres. Les ${cartes.length} plus proches :'
+            : 'Pour « $titre », voici ce que l\'index connaît :'),
+        EvenementSse('oeuvres', {'oeuvres': cartes}),
+        ..._texte('(Démo : la recherche est réelle, mais aucun modèle ne lit encore ta question.)'),
+        EvenementSse('action', {'type': 'ajouter', 'cle': cartes.first['cle']}),
+      ],
+      const EvenementSse('fin', {'raison': 'termine'}),
+    ];
   }
 
   Stream<EvenementSse> _jouer(List<EvenementSse> evenements) async* {

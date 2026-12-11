@@ -67,7 +67,10 @@ class ViewmodelAssistant {
 
   static Future<ViewmodelAssistant> create({required String plateforme}) async {
     final vm = ViewmodelAssistant(
-      source: ConfigAssistant.fauxFlux ? FauxFluxAssistant() : SourceAssistantServeur(),
+      source: ConfigAssistant.fauxFlux
+          // avec un serveur configuré, « cherche … » fait une vraie recherche dans l'index
+          ? FauxFluxAssistant(api: ApiUnistreamConfig.configuree ? ApiUnistream() : null)
+          : SourceAssistantServeur(),
       plateforme: plateforme,
       resumeBibliotheque: _lireResume,
     );
