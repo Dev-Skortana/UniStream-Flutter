@@ -17,10 +17,25 @@ import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
 
 /// Disponibilité de l'assistant, UNE source pour toutes ses entrées (barre du haut, Détail, recherche,
 /// tuile de l'Accueil) : elles apparaissent et disparaissent ensemble.
-/// Avec le faux flux, l'assistant est toujours disponible ; avec le serveur, c'est le champ
-/// `assistant` de /v1/sante qui décidera (branchement, étape 4).
+/// Faux flux : toujours disponible. Serveur : le champ `assistant` de /v1/sante.
 class DisponibiliteAssistant {
   static final ValueNotifier<bool> disponible = ValueNotifier(ConfigAssistant.fauxFlux);
+
+  /// Au démarrage et au retour sur l'écran principal. Serveur muet : on garde la dernière réponse
+  /// connue (une coupure du Wi-Fi ne fait pas clignoter l'icône) ; « non » explicite : l'entrée disparaît.
+  static Future<void> verifier([ApiUnistream? api]) async {
+    if (ConfigAssistant.fauxFlux) {
+      disponible.value = true;
+      return;
+    }
+    if (api == null && !ApiUnistreamConfig.configuree) {
+      disponible.value = false;
+      return;
+    }
+    final r = await (api ?? ApiUnistream()).assistantDisponible();
+    debugPrint('[Assistant] /v1/sante : assistant = ${r ?? 'serveur muet'}');
+    if (r != null) disponible.value = r;
+  }
 }
 
 /// Un refus du serveur qui empêche de poser des questions pour l'instant.

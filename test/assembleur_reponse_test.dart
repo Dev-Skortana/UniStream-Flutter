@@ -67,6 +67,16 @@ void main() {
     expect((regarder.saison, regarder.episode), (1, 4));
   });
 
+  test('contrat du 11/12 : veille « Réflexion… » sans outil, carte hors recherche sans score', () {
+    expect(forme(jouer([ev('etape', {'outil': null, 'libelle': 'Réflexion…'})])), 'etape(Réflexion…)');
+    final carte = {...oeuvre('n'), 'score': null, 'correspondance': null};
+    final r = jouer([ev('oeuvres', {'oeuvres': [carte]})]);
+    expect(r.clesOeuvres, ['n']);
+    // la veille qui revient après du texte s'efface au morceau suivant
+    expect(forme(jouer([ev('texte', {'delta': 'a'}), ev('etape', {'libelle': 'Réflexion…'}), ev('texte', {'delta': 'b'})])),
+        'texte(ab)');
+  });
+
   test('évènement inconnu : ignoré (lecteur tolérant)', () {
     expect(forme(jouer([ev('suggestion', {'texte': 'x'}), ev('texte', {'delta': 'ok'})])), 'texte(ok)');
   });

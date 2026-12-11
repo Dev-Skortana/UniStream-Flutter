@@ -178,6 +178,17 @@ class ApiUnistream {
     }
   }
 
+  /// Champ `assistant` de /v1/sante : la route /v1/assistant a-t-elle un modèle ? null si le serveur ne
+  /// répond pas (on ne sait pas, ce qui n'est pas « non »).
+  Future<bool?> assistantDisponible({Duration delai = _delai}) async {
+    try {
+      final r = await _envoyer('GET', '/v1/sante', null, delai);
+      return r is Map && r['assistant'] == true;
+    } on ApiUnistreamException {
+      return null;
+    }
+  }
+
   // ── Le reste est inchangé ──────────────────────────────────────────────
 
   Future<({List<dynamic> resultats, int total})> rechercher(String q, {int limite = 200}) async {

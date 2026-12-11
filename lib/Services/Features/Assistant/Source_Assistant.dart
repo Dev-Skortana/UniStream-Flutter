@@ -24,9 +24,9 @@ class SourceAssistantServeur implements SourceAssistant {
   static void _trace(String m) => debugPrint('[Assistant] $m');
 }
 
-/// Quelle source utiliser : `ASSISTANT_SOURCE` dans config.json (`faux` par défaut tant que la route
-/// n'existe pas sur le serveur, `serveur` ensuite).
+/// Quelle source utiliser : `ASSISTANT_SOURCE` dans config.json. Le serveur par défaut depuis que la
+/// route existe (11/12) ; `faux` rejoue les scénarios du contrat, sans modèle (démo, tests d'écran).
 class ConfigAssistant {
-  static const String source = String.fromEnvironment('ASSISTANT_SOURCE', defaultValue: 'faux');
-  static bool get fauxFlux => source != 'serveur';
+  static const String source = String.fromEnvironment('ASSISTANT_SOURCE', defaultValue: 'serveur');
+  static bool get fauxFlux => source == 'faux';
 }

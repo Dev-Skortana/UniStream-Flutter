@@ -57,9 +57,16 @@ class MainWrapperState extends State<MainWrapper> {
     ]));
   }
 
+  @override
+  void initState() {
+    super.initState();
+    DisponibiliteAssistant.verifier();
+  }
+
   Future<void> _ouvrir(Widget ecran) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ecran));
     _rechargerBibliotheque();
+    DisponibiliteAssistant.verifier();
   }
 
   @override
