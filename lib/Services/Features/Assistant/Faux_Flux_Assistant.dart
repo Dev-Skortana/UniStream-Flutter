@@ -22,7 +22,8 @@ class FauxFluxAssistant implements SourceAssistant {
 
   /// « cherche naruto », « trouve Frieren ? », « où regarder dr stone » → le titre cherché.
   static final _demandeRecherche =
-      RegExp(r'^\s*(?:cherche|recherche|trouve|o[uù] (?:regarder|voir))\s+(.+?)\s*\??\s*$', caseSensitive: false);
+      RegExp(r"^\s*(?:cherche|recherche|trouve|o[uù] (?:regarder|voir))\s+(?:la suite d(?:e |')|)(.+?)(?:\s+en\s+(?:vf|vostfr))?\s*\??\s*$",
+          caseSensitive: false);
 
   static String? titreCherche(String question) => _demandeRecherche.firstMatch(question)?.group(1);
 

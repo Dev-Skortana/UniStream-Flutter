@@ -27,7 +27,11 @@ class ViewAssistant extends StatefulWidget {
 class ViewAssistantState extends State<ViewAssistant> {
   Future<ViewmodelAssistant>? _viewmodel;
   ViewmodelAssistant? _vm;
-  late final TextEditingController _saisie = TextEditingController(text: widget.questionPreparee ?? '');
+  // curseur en fin de question préparée : on la complète sans avoir à toucher le champ
+  late final TextEditingController _saisie = TextEditingController.fromValue(TextEditingValue(
+    text: widget.questionPreparee ?? '',
+    selection: TextSelection.collapsed(offset: (widget.questionPreparee ?? '').length),
+  ));
   final ScrollController _defilement = ScrollController();
 
   static const _suggestions = [
@@ -438,6 +442,7 @@ class ViewAssistantState extends State<ViewAssistant> {
             Expanded(
               child: TextField(
                 controller: _saisie,
+                autofocus: widget.questionPreparee != null,
                 enabled: libre || enCours,
                 minLines: 1,
                 maxLines: 4,
