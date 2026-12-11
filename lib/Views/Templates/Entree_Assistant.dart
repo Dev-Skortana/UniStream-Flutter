@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:unistream/Services/Features/Assistant/Questions_Assistant.dart';
+import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 import 'package:unistream/ViewModels/ViewModel_Assistant.dart';
 import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Templates/Icone_Assistant.dart';
@@ -15,9 +16,11 @@ class EntreeAssistant {
         builder: (context, disponible, _) => disponible ? construire(context) : const SizedBox.shrink(),
       );
 
-  /// Ouvre l'assistant, la question écrite dans le champ mais pas envoyée.
-  static Future<void> ouvrir(BuildContext context, {String? question}) =>
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => ViewAssistant(questionPreparee: question)));
+  /// Ouvre l'assistant, la question écrite dans le champ mais pas envoyée ; [ecouter] : l'écoute
+  /// s'ouvre aussitôt.
+  static Future<void> ouvrir(BuildContext context, {String? question, bool ecouter = false}) =>
+      Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => ViewAssistant(questionPreparee: question, ecouter: ecouter)));
 }
 
 /// Détail : « Demander à l'IA » sous le bouton Regarder, et deux questions toutes prêtes.
@@ -121,6 +124,14 @@ class TuileAssistant extends StatelessWidget {
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     for (final q in QuestionsAssistant.pourAccueil)
                       ActionChip(label: Text(q), onPressed: () => EntreeAssistant.ouvrir(context, question: q)),
+                    if (CapacitesPlateforme.voixEntree)
+                      ActionChip(
+                        avatar: Icon(Icons.mic_none, size: 18, color: c.onPrimary),
+                        label: Text('Parler', style: TextStyle(color: c.onPrimary)),
+                        backgroundColor: c.primary,
+                        side: BorderSide.none,
+                        onPressed: () => EntreeAssistant.ouvrir(context, ecouter: true),
+                      ),
                   ]),
                 ]),
               ),

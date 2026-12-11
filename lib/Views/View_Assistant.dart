@@ -10,6 +10,7 @@ import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Templates/Icone_Assistant.dart';
 import 'package:unistream/Views/View_Ajout_Oeuvre.dart';
 import 'package:unistream/Views/View_Detail.dart';
+import 'package:unistream/Views/View_Ecoute.dart';
 
 /// Écran de l'assistant (maquette « UniStream — Assistant IA », écrans 1, 2 et 4).
 /// Toute la logique est dans ViewmodelAssistant ; ici, l'affichage et le lien entre les boutons
@@ -18,7 +19,9 @@ class ViewAssistant extends StatefulWidget {
   /// Question préparée par l'écran d'où l'on vient (Détail, recherche) : écrite dans le champ, PAS
   /// envoyée. L'utilisateur garde la main, et une erreur de toucher ne coûte pas une question.
   final String? questionPreparee;
-  const ViewAssistant({super.key, this.questionPreparee});
+  /// Ouvre l'écoute dès l'arrivée (« Parler » de la tuile, raccourci de l'icône de l'appli).
+  final bool ecouter;
+  const ViewAssistant({super.key, this.questionPreparee, this.ecouter = false});
 
   @override
   State<ViewAssistant> createState() => ViewAssistantState();
@@ -49,6 +52,7 @@ class ViewAssistantState extends State<ViewAssistant> {
       ..then((vm) {
         _vm = vm;
         vm.echanges.addListener(_suivreLeBas);
+        if (widget.ecouter && CapacitesPlateforme.voixEntree && mounted) _parler(vm);
       });
   }
 
@@ -74,6 +78,13 @@ class ViewAssistantState extends State<ViewAssistant> {
         _defilement.animateTo(p.maxScrollExtent, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
       }
     });
+  }
+
+  /// Question à la voix : l'écran d'écoute rend le texte relu, envoyé comme dicté.
+  Future<void> _parler(ViewmodelAssistant vm) async {
+    if (!vm.peutEnvoyer) return;
+    final texte = await ViewEcoute.ouvrir(context);
+    if (texte != null && mounted) await vm.envoyer(texte, saisie: SaisieAssistant.voix);
   }
 
   void _envoyer(ViewmodelAssistant vm) {
@@ -459,6 +470,11 @@ class ViewAssistantState extends State<ViewAssistant> {
                 ),
               ),
             ),
+            if (CapacitesPlateforme.voixEntree && !enCours) ...[
+              const SizedBox(width: 8),
+              IconButton.filledTonal(
+                  onPressed: libre ? () => _parler(vm) : null, icon: const Icon(Icons.mic_none), tooltip: 'Parler'),
+            ],
             const SizedBox(width: 8),
             enCours
                 ? IconButton.filledTonal(
