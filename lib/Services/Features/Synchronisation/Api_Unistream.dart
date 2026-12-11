@@ -49,7 +49,9 @@ class ApiUnistreamConfig {
 class ApiUnistreamException implements Exception {
   final String message;
   final int? statut;
-  ApiUnistreamException(this.message, {this.statut});
+  /// En-tête Retry-After d'un 429 (limite de requêtes de l'assistant).
+  final Duration? reessayerDans;
+  ApiUnistreamException(this.message, {this.statut, this.reessayerDans});
   @override
   String toString() => message;
 }
@@ -79,7 +81,8 @@ class ApiUnistream {
         'Accept': 'application/json',
       };
 
-  Future<dynamic> _envoyer(String methode, String chemin, [Object? corps, Duration delai = _delai]) async {
+  /// Adresse du serveur, ou une erreur lisible (non configuré, injoignable).
+  Future<String> _base() async {
     if (_cle.isEmpty || (_urlFixe == null && _resolveur.candidats.isEmpty)) {
       throw ApiUnistreamException(
           "API UniStream non configurée (UNISTREAM_API_URL / UNISTREAM_API_CLE dans config.json)");
@@ -89,7 +92,20 @@ class ApiUnistream {
       throw ApiUnistreamException(
           "Serveur UniStream injoignable : ni le réseau de la maison ni Tailscale ne répondent.");
     }
-    final uri = Uri.parse('$base$chemin');
+    return base;
+  }
+
+  /// FastAPI renvoie {"detail": "…"} : plus parlant que le seul code (fiche illisible, site injoignable…)
+  static String _detail(List<int> corps) {
+    try {
+      return ' : ${(jsonDecode(utf8.decode(corps)) as Map)['detail']}';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<dynamic> _envoyer(String methode, String chemin, [Object? corps, Duration delai = _delai]) async {
+    final uri = Uri.parse('${await _base()}$chemin');
     late http.Response rep;
     try {
       rep = await (methode == 'GET'
@@ -107,14 +123,44 @@ class ApiUnistream {
       throw ApiUnistreamException("Clé d'API refusée (UNISTREAM_API_CLE)", statut: 401);
     }
     if (rep.statusCode >= 400) {
-      // FastAPI renvoie {"detail": "…"} : plus parlant que le seul code (fiche illisible, site injoignable…)
-      String detail = '';
-      try {
-        detail = ' : ${(jsonDecode(utf8.decode(rep.bodyBytes)) as Map)['detail']}';
-      } catch (_) {}
-      throw ApiUnistreamException("Erreur du serveur UniStream (HTTP ${rep.statusCode})$detail", statut: rep.statusCode);
+      throw ApiUnistreamException("Erreur du serveur UniStream (HTTP ${rep.statusCode})${_detail(rep.bodyBytes)}",
+          statut: rep.statusCode);
     }
     return jsonDecode(utf8.decode(rep.bodyBytes));
+  }
+
+  /// Ouvre un flux Server-Sent Events (`POST`, réponse `text/event-stream`) et rend ses octets.
+  /// Les refus arrivent AVANT le flux, en exception : 401 (clé), 429 (limite, avec [reessayerDans]),
+  /// 503 (aucun modèle). [delaiConnexion] ne borne que l'attente des en-têtes, pas la durée du flux.
+  Future<Stream<List<int>>> ouvrirFlux(String chemin, Object corps,
+      {Duration delaiConnexion = const Duration(seconds: 15)}) async {
+    final req = http.Request('POST', Uri.parse('${await _base()}$chemin'))
+      ..headers.addAll({..._entetes, 'Accept': 'text/event-stream'})
+      ..body = jsonEncode(corps);
+    late http.StreamedResponse rep;
+    try {
+      rep = await _client.send(req).timeout(delaiConnexion);
+    } on TimeoutException {
+      _resolveur.invalider();
+      throw ApiUnistreamException("Le serveur UniStream ne répond pas (délai dépassé).");
+    } catch (e) {
+      _resolveur.invalider();
+      throw ApiUnistreamException("Serveur UniStream injoignable ($e)");
+    }
+    if (rep.statusCode == 200) return rep.stream;
+    final corpsErreur = await rep.stream.toBytes();
+    switch (rep.statusCode) {
+      case 401:
+        throw ApiUnistreamException("Clé d'API refusée (UNISTREAM_API_CLE)", statut: 401);
+      case 429:
+        final s = int.tryParse(rep.headers['retry-after'] ?? '');
+        throw ApiUnistreamException("Limite de questions atteinte${_detail(corpsErreur)}",
+            statut: 429, reessayerDans: s == null ? null : Duration(seconds: s));
+      default:
+        throw ApiUnistreamException(
+            "Erreur du serveur UniStream (HTTP ${rep.statusCode})${_detail(corpsErreur)}",
+            statut: rep.statusCode);
+    }
   }
 
   /// [delai] court pour savoir vite si le serveur est là. La résolution (≤ 2 s) passe avant.
