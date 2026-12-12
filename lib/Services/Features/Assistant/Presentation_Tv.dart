@@ -39,11 +39,12 @@ class PresentationTv {
   PresentationTv._();
 
   /// Premier contact : une liste verticale, ↑ ↓ seulement (maquette, écran 10).
+  /// Espace insécable avant « ? » : le signe ne part jamais seul à la ligne.
   static const List<String> questions = [
     'Un anime court pour ce soir',
-    'Quoi de neuf cette semaine ?',
+    'Quoi de neuf cette semaine\u00A0?',
     'Un drama dans le genre des miens',
-    'Où regarder la suite de ma dernière série ?',
+    'Où regarder la suite de ma dernière série\u00A0?',
   ];
 
   /// Relances d'un clic sous une réponse : (libellé de la puce, question envoyée).

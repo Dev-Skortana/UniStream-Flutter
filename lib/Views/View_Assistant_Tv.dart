@@ -128,7 +128,7 @@ class _CorpsAssistantTvState extends State<CorpsAssistantTv> {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             const _Surtitre('BONSOIR (^_^)'),
             const SizedBox(height: 10),
-            Text('On regarde quoi ?',
+            Text('On regarde quoi\u00A0?',
                 style: TextStyle(fontFamily: policeTitres, fontWeight: FontWeight.w800, fontSize: 34, height: 1.2, color: c.onSurface)),
             const SizedBox(height: 10),
             Text('Choisis une question. Je propose, tu décides.',

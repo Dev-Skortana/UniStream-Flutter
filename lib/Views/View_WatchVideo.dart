@@ -1015,6 +1015,8 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
       _ => null,
     };
     if (code == null) return KeyEventResult.ignored;
+    // Hors Android (mode TV forcé sur PC) : pas de canal natif ; la WebView reçoit déjà les flèches.
+    if (defaultTargetPlatform != TargetPlatform.android) return KeyEventResult.ignored;
     _passerTouche(code);
     return KeyEventResult.handled;
   }
