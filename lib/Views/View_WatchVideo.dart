@@ -1468,13 +1468,24 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                           (CapacitesPlateforme.bureau ||
                               (_cinema && _etatCinema?.trouve == true)))
                         Positioned.fill(
-                          child: IgnorePointer(
+                          // Télécommande : chaque touche reçue dans la barre
+                          // la garde affichée (sinon le focus resterait sur
+                          // un bouton devenu invisible après 3 s).
+                          child: Focus(
+                            canRequestFocus: false,
+                            skipTraversal: true,
+                            onKeyEvent: (_, __) {
+                              _montrerCommandes();
+                              return KeyEventResult.ignored;
+                            },
+                            child: IgnorePointer(
                             ignoring: !_commandes,
                             child: AnimatedOpacity(
                               opacity: _commandes ? 1 : 0,
                               duration: const Duration(milliseconds: 200),
                               child: _commandesPaysage(cs, tt),
                             ),
+                          ),
                           ),
                         ),
                     ]),

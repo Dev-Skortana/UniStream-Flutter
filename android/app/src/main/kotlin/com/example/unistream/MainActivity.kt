@@ -30,20 +30,28 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * TV : chaque flèche ou OK dit qui a le focus Android. Si une vue cachée
-     * (WebView hors écran, vue de taille nulle) l'a pris, les touches ne
-     * parviennent plus à Flutter : le focus est rendu à la vue Flutter.
+     * TV : qui reçoit les touches de la télécommande.
+     *
+     * Un toucher (même simulé, OK sur le lecteur) donne le focus Android à la
+     * WebView : les touches partent alors à la page, sans passer par Flutter.
+     * - ← → : laissés à la page (son lecteur avance ou recule, vérifié le 12/12) ;
+     * - ↑ ↓ : rendus à Flutter, pour atteindre la barre (Retour, épisodes) ;
+     * - vue cachée (WebView hors écran, taille nulle) : focus rendu à Flutter.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && estToucheNavigation(event.keyCode)) {
             val vue = currentFocus
             val flutter = findViewById<View>(FLUTTER_VIEW_ID)
-            val nom = vue?.javaClass?.simpleName ?: "aucune"
-            if (vue !== flutter) {
+            if (vue !== flutter && flutter != null) {
+                val nom = vue?.javaClass?.simpleName ?: "aucune"
                 val cachee = vue == null || !vue.isShown || vue.width == 0 || vue.height == 0
-                Log.i("UniStream", "[Focus natif] touche ${event.keyCode} : focus sur $nom" +
-                    (if (cachee) " (cachée), rendu à Flutter" else ""))
-                if (cachee) flutter?.requestFocus()
+                val verticale = event.keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                if (cachee || verticale) {
+                    Log.i("UniStream", "[Focus natif] touche ${event.keyCode} : focus repris à $nom" +
+                        (if (cachee) " (cachée)" else ""))
+                    flutter.requestFocus()
+                }
             }
         }
         return super.dispatchKeyEvent(event)
@@ -59,10 +67,13 @@ class MainActivity : FlutterActivity() {
      * Envoie une touche (appui puis relâchement) à la plus grande WebView affichée.
      * Chromium la livre à l'élément qui a le focus dans la page, iframe comprise :
      * la plupart des lecteurs vidéo avancent ou reculent aux flèches.
-     * Le focus Android, lui, ne bouge pas : la télécommande reste à Flutter.
+     * La WebView prend le focus Android au passage (voir dispatchKeyEvent).
      */
     private fun toucheWebView(code: Int): Boolean {
         val vue = plusGrandeWebView(window.decorView) ?: return false
+        // La page n'écoute les flèches que si la WebView a le focus Android ;
+        // les suivantes iront alors directement à la page.
+        if (!vue.hasFocus()) vue.requestFocus()
         val t = SystemClock.uptimeMillis()
         vue.dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
         vue.dispatchKeyEvent(KeyEvent(t, t + 50, KeyEvent.ACTION_UP, code, 0))
