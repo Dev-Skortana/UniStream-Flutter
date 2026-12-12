@@ -2,6 +2,7 @@ package com.example.unistream
 
 import android.content.pm.PackageManager
 import android.os.SystemClock
+import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -26,6 +27,32 @@ class MainActivity : FlutterActivity() {
                     else -> resultat.notImplemented()
                 }
             }
+    }
+
+    /**
+     * TV : chaque flèche ou OK dit qui a le focus Android. Si une vue cachée
+     * (WebView hors écran, vue de taille nulle) l'a pris, les touches ne
+     * parviennent plus à Flutter : le focus est rendu à la vue Flutter.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && estToucheNavigation(event.keyCode)) {
+            val vue = currentFocus
+            val flutter = findViewById<View>(FLUTTER_VIEW_ID)
+            val nom = vue?.javaClass?.simpleName ?: "aucune"
+            if (vue !== flutter) {
+                val cachee = vue == null || !vue.isShown || vue.width == 0 || vue.height == 0
+                Log.i("UniStream", "[Focus natif] touche ${event.keyCode} : focus sur $nom" +
+                    (if (cachee) " (cachée), rendu à Flutter" else ""))
+                if (cachee) flutter?.requestFocus()
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun estToucheNavigation(code: Int) = when (code) {
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+        KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> true
+        else -> false
     }
 
     /**

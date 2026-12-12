@@ -142,7 +142,11 @@ class _ClavierTvFeuilleState extends State<ClavierTvFeuille> {
     final FocusNode? f = FocusManager.instance.primaryFocus;
     if (_zone.hasFocus) {
       _aEuFocus = true;
-      if (f != null && f != _zone) _derniere = f;
+      if (f != null && f != _zone && f != _derniere) {
+        _derniere = f;
+        // Position de la touche : dit où le focus se trouve à l'écran.
+        debugPrint('[Clavier] focus sur la touche en ${f.rect.center.dx.round()},${f.rect.center.dy.round()}');
+      }
       return;
     }
     if (!_aEuFocus) return;
@@ -188,6 +192,7 @@ class _ClavierTvFeuilleState extends State<ClavierTvFeuille> {
   KeyEventResult _clavierPhysique(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
     final LogicalKeyboardKey k = event.logicalKey;
+    debugPrint('[Clavier] touche reçue : ${k.debugName}');
     if (k == LogicalKeyboardKey.backspace) {
       _changer(ClavierTv.effacer);
       return KeyEventResult.handled;
