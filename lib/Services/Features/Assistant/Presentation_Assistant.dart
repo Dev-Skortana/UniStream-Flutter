@@ -77,12 +77,23 @@ class PresentationAssistant {
   /// passer un appel d'outil écrit à la main (`<call:montrer_oeuvres …/>`), du HTML (`<br>`,
   /// `<button>…</button>`) ou une clé (`(cle: …)`). On les retire plutôt que de les montrer.
   /// Le serveur doit les empêcher : ceci n'est qu'un filet.
+  static final List<RegExp> _pollution = [
+    RegExp(r'<call:[^>]*>', dotAll: true),
+    RegExp(r'<button[^>]*>.*?</button>', caseSensitive: false, dotAll: true),
+    RegExp(r'</?[a-zA-Z][a-zA-Z0-9]*(\s[^<>]*)?/?>'),
+    RegExp(r'\(\s*cl[eé]\s*:[^)]*\)', caseSensitive: false),
+  ];
+
+  /// Vrai si le texte contient ce que le contrat interdit depuis le 12/12
+  /// (balise, appel d'outil écrit, clé de fiche) : `nettoyer` ne devrait
+  /// plus rien trouver, c'est un défaut à signaler au serveur.
+  static bool pollue(String texte) => _pollution.any((r) => r.hasMatch(texte));
+
   static String nettoyer(String texte) {
-    var t = texte
-        .replaceAll(RegExp(r'<call:[^>]*>', dotAll: true), '')
-        .replaceAll(RegExp(r'<button[^>]*>.*?</button>', caseSensitive: false, dotAll: true), '')
-        .replaceAll(RegExp(r'</?[a-zA-Z][a-zA-Z0-9]*(\s[^<>]*)?/?>'), '')
-        .replaceAll(RegExp(r'\(\s*cl[eé]\s*:[^)]*\)', caseSensitive: false), '');
+    var t = texte;
+    for (final r in _pollution) {
+      t = t.replaceAll(r, '');
+    }
     t = t.replaceAll(RegExp(r'[ \t]+\n'), '\n').replaceAll(RegExp(r'\n{3,}'), '\n\n');
     return t.trim();
   }

@@ -9,6 +9,7 @@ import 'package:unistream/Services/Databases/Oeuvre_Lien_Manager.dart';
 import 'package:unistream/Services/Features/Ajout_Oeuvre/Convertisseur_Ajout.dart';
 import 'package:unistream/Services/Features/Assistant/Assembleur_Reponse.dart';
 import 'package:unistream/Services/Features/Assistant/Faux_Flux_Assistant.dart';
+import 'package:unistream/Services/Features/Assistant/Presentation_Assistant.dart';
 import 'package:unistream/Services/Features/Assistant/Requete_Assistant.dart';
 import 'package:unistream/Services/Features/Assistant/Source_Assistant.dart';
 import 'package:unistream/Services/Features/Bibliotheque/Filtre_Bibliotheque.dart';
@@ -184,7 +185,10 @@ class ViewmodelAssistant {
         if (numero != _requete) return;
         _armerSilence(numero);
         _majReponse(AssembleurReponse.appliquer(_derniere, ev));
-        if (_derniere.terminee) _terminer();
+        if (_derniere.terminee) {
+          _signalerTextePollue(_derniere);
+          _terminer();
+        }
       },
       onError: (Object e) {
         if (numero != _requete) return;
@@ -198,6 +202,15 @@ class ViewmodelAssistant {
       },
       cancelOnError: true,
     );
+  }
+
+  /// Le filet `PresentationAssistant.nettoyer` est devenu un détecteur :
+  /// s'il a de quoi agir, le serveur ne tient pas le contrat du 12/12.
+  static void _signalerTextePollue(ReponseAssistant r) {
+    final texte = r.segments.whereType<SegmentTexte>().map((s) => s.texte).join('\n');
+    if (!PresentationAssistant.pollue(texte)) return;
+    final extrait = texte.length > 300 ? '${texte.substring(0, 300)}…' : texte;
+    debugPrint('[Assistant] texte hors contrat (balise, clé ou appel écrit), réponse ${r.id ?? '?'} : $extrait');
   }
 
   /// Bouton « Arrêter » : la réponse reste affichée telle quelle, marquée interrompue.

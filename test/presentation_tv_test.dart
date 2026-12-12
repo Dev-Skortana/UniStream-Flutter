@@ -92,5 +92,11 @@ void main() {
       const t = 'Frieren (VF) : 28 épisodes, < 30 min chacun.';
       expect(PresentationAssistant.nettoyer(t), t);
     });
+    test('détecteur : pollue() repère ce que le contrat du 12/12 interdit', () {
+      expect(PresentationAssistant.pollue('Frieren (VF) : 28 épisodes, < 30 min chacun.'), isFalse);
+      expect(PresentationAssistant.pollue('Voilà.<br>'), isTrue);
+      expect(PresentationAssistant.pollue('<call:montrer_oeuvres cles=["A|/x"]/>'), isTrue);
+      expect(PresentationAssistant.pollue('Dandadan (cle: K|/s/1.html)'), isTrue);
+    });
   });
 }
