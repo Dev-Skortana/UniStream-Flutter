@@ -85,7 +85,10 @@ void main() {
       await tester.tap(find.text('c'));
       await tester.pump();
       expect(c.text, 'ac');
-      expect(changements, ['a', 'ab', 'a', 'ac']);
+      // L'écran du dessous n'est prévenu qu'une fois la frappe arrêtée.
+      expect(changements, isEmpty);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(changements, ['ac']);
 
       await tester.tap(find.text('Valider'));
       await tester.pumpAndSettle();

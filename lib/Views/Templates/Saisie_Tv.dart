@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
@@ -99,6 +101,65 @@ class _ClavierTvFeuilleState extends State<ClavierTvFeuille> {
   bool _accents = false;
   bool _majuscules = false;
 
+  /// Le focus ne quitte jamais la feuille : s'il part ailleurs (écran du
+  /// dessous qui se reconstruit, nœud détruit), il est rendu à la dernière
+  /// touche visitée.
+  final FocusScopeNode _zone = FocusScopeNode(debugLabel: 'clavier TV');
+  FocusNode? _derniere;
+  bool _aEuFocus = false; // pas de garde avant le premier focus (autofocus)
+
+  /// L'écran du dessous (filtre de la Bibliothèque) n'est prévenu qu'une
+  /// fois la frappe arrêtée : chaque lettre reconstruisait toute la grille,
+  /// trop lourd pour le stick.
+  Timer? _attente;
+  static const Duration _delaiFiltre = Duration(milliseconds: 350);
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_surveillerFocus);
+    FocusManager.instance.addHighlightModeListener(_surveillerMode);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_surveillerFocus);
+    FocusManager.instance.removeHighlightModeListener(_surveillerMode);
+    // Texte final transmis tout de suite, même si la frappe vient de finir.
+    if (_attente?.isActive ?? false) {
+      _attente!.cancel();
+      widget.onChanged?.call(widget.controleur.text);
+    }
+    _zone.dispose();
+    super.dispose();
+  }
+
+  void _surveillerMode(FocusHighlightMode mode) =>
+      debugPrint('[Clavier] mode de surlignage : ${mode.name}');
+
+  void _surveillerFocus() {
+    if (!mounted) return;
+    final FocusNode? f = FocusManager.instance.primaryFocus;
+    if (_zone.hasFocus) {
+      _aEuFocus = true;
+      if (f != null && f != _zone) _derniere = f;
+      return;
+    }
+    if (!_aEuFocus) return;
+    // Feuille en train de se fermer : rien à reprendre.
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    debugPrint('[Clavier] focus parti hors du clavier (${f?.debugLabel ?? f?.toString() ?? 'aucun'}), repris');
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _zone.hasFocus) return;
+      final FocusNode? cible = _derniere;
+      if (cible != null && cible.context != null && cible.canRequestFocus) {
+        cible.requestFocus();
+      } else {
+        _zone.requestFocus();
+      }
+    });
+  }
+
   void _changer(String Function(String) edition) {
     final String avant = widget.controleur.text;
     final String apres = edition(avant);
@@ -107,10 +168,20 @@ class _ClavierTvFeuilleState extends State<ClavierTvFeuille> {
       text: apres,
       selection: TextSelection.collapsed(offset: apres.length),
     );
-    widget.onChanged?.call(apres);
+    if (widget.onChanged == null) return;
+    _attente?.cancel();
+    _attente = Timer(_delaiFiltre, () => widget.onChanged?.call(widget.controleur.text));
   }
 
-  void _valider() => Navigator.of(context).pop(true);
+  /// Le filtre en attente part avant la validation (ordre : saisir, puis
+  /// valider, comme avec le clavier du système).
+  void _valider() {
+    if (_attente?.isActive ?? false) {
+      _attente!.cancel();
+      widget.onChanged?.call(widget.controleur.text);
+    }
+    Navigator.of(context).pop(true);
+  }
 
   /// Un vrai clavier branché à la TV écrit aussi (rare, mais gratuit).
   /// OK, Entrée, Espace et les flèches restent aux touches à l'écran.
@@ -139,7 +210,9 @@ class _ClavierTvFeuilleState extends State<ClavierTvFeuille> {
     final TextTheme tt = Theme.of(context).textTheme;
     final List<List<String>> page =
         ClavierTv.page(accents: _accents, majuscules: _majuscules);
-    return Focus(
+    return FocusScope(
+      node: _zone,
+      child: Focus(
       onKeyEvent: _clavierPhysique,
       child: SafeArea(
         child: Padding(
@@ -213,6 +286,7 @@ class _ClavierTvFeuilleState extends State<ClavierTvFeuille> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -289,6 +363,7 @@ class _Touche extends StatelessWidget {
         rayon: rayon,
         autofocus: autofocus,
         grossissement: 1.1,
+        contourToujours: true,
         onTap: onTap,
         child: Container(
           width: largeur,

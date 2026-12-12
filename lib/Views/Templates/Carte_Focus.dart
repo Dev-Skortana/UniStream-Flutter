@@ -19,6 +19,10 @@ class CarteFocus extends StatefulWidget {
   /// Grossissement au focus (1 = aucun).
   final double grossissement;
 
+  /// Contour au focus même hors navigation clavier (touches du clavier TV :
+  /// le focus ne doit jamais devenir invisible).
+  final bool contourToujours;
+
   const CarteFocus({
     super.key,
     required this.child,
@@ -26,6 +30,7 @@ class CarteFocus extends StatefulWidget {
     this.rayon = const BorderRadius.all(Radius.circular(12)),
     this.autofocus = false,
     this.grossissement = 1.06,
+    this.contourToujours = false,
   });
 
   @override
@@ -56,7 +61,7 @@ class _CarteFocusState extends State<CarteFocus> {
 
   @override
   Widget build(BuildContext context) {
-    final bool visible = _focus && _modeClavier;
+    final bool visible = _focus && (_modeClavier || widget.contourToujours);
     final Color accent = Theme.of(context).colorScheme.primary;
     return AnimatedScale(
       scale: visible ? widget.grossissement : 1,
