@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:unistream/Services/Features/Lecture/Filtre_Pub.dart';
@@ -325,6 +326,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
 
   @override
   void dispose() {
+    _focusLecteur.dispose();
     // Le widget InAppWebView détruit LUI-MÊME son contrôleur : l'appeler ici
     // une deuxième fois provoquait « used after being disposed ».
     _webViewController = null;
@@ -857,7 +859,15 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// en page (cinéma / page complète, portrait / paysage) sans recharger.
   Widget _webView() => KeyedSubtree(
         key: _cleWebView,
-        child: InAppWebView(
+        // TV : la WebView prend le focus de la télécommande, et OK y touche
+        // le centre du lecteur (voir _toucherLecteur).
+        child: Focus(
+          focusNode: _focusLecteur,
+          autofocus: CapacitesPlateforme.tv,
+          canRequestFocus: CapacitesPlateforme.tv,
+          skipTraversal: !CapacitesPlateforme.tv,
+          onKeyEvent: _toucheLecteur,
+          child: InAppWebView(
               initialSettings: InAppWebViewSettings(
                 javaScriptEnabled: true,
                 // Les pop-ups sont la 1re source de pubs : on les refuse.
@@ -926,7 +936,53 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
               },
               initialUrlRequest:
                   URLRequest(url: WebUri(widget.UrlSiteVideo))),
+        ),
       );
+
+  // ------------------------------------------------------- télécommande (TV)
+
+  final FocusNode _focusLecteur = FocusNode(debugLabel: 'lecteur');
+
+  /// Identifiants des touchers simulés : loin de ceux d'un vrai écran tactile.
+  static int _pointeurSimule = 1 << 20;
+
+  /// OK (et lecture/pause) sur la WebView : un toucher au centre du lecteur.
+  KeyEventResult _toucheLecteur(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final LogicalKeyboardKey k = event.logicalKey;
+    if (k != LogicalKeyboardKey.select &&
+        k != LogicalKeyboardKey.enter &&
+        k != LogicalKeyboardKey.numpadEnter &&
+        k != LogicalKeyboardKey.mediaPlayPause) {
+      return KeyEventResult.ignored;
+    }
+    _toucherLecteur();
+    return KeyEventResult.handled;
+  }
+
+  /// Le lecteur est presque toujours dans une iframe d'un autre site : le
+  /// script ne peut pas y cliquer. Un toucher simulé côté Flutter, lui, est
+  /// transmis à la vue native comme un vrai toucher (MotionEvent) : Chromium
+  /// le livre à l'élément sous le doigt, iframe comprise.
+  ///
+  /// En mode cinéma, le lecteur remplit la WebView : son centre est celui de
+  /// la vue. En page complète, c'est aussi le centre (au mieux le lecteur,
+  /// sinon sans effet gênant).
+  void _toucherLecteur() {
+    final RenderObject? objet = _cleWebView.currentContext?.findRenderObject();
+    if (objet is! RenderBox || !objet.hasSize) return;
+    final Offset centre = objet.localToGlobal(objet.size.center(Offset.zero));
+    final int id = _pointeurSimule++;
+    debugPrint("[Lecture] OK : toucher simulé au centre du lecteur");
+    GestureBinding.instance.handlePointerEvent(PointerDownEvent(
+        pointer: id, device: id, position: centre, kind: PointerDeviceKind.touch));
+    // Un vrai toucher dure quelques dizaines de ms ; certains lecteurs
+    // ignorent un appui et un relâchement simultanés.
+    Future<void>.delayed(const Duration(milliseconds: 60), () {
+      GestureBinding.instance.handlePointerEvent(PointerUpEvent(
+          pointer: id, device: id, position: centre, kind: PointerDeviceKind.touch));
+    });
+  }
 
   /// Pendant la recherche du lecteur, cet écran couvre la WebView (pas
   /// d'éclair du site complet). La page, elle, reste visible pour le moteur :
