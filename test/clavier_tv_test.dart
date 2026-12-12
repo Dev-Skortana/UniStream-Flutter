@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 import 'package:unistream/Services/Features/Plateforme/Clavier_Tv.dart';
@@ -94,6 +95,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ClavierTvFeuille), findsNothing);
       expect(valide, 'ac');
+    });
+    testWidgets('sur TV : les flèches restent sur les touches', (tester) async {
+      CapacitesPlateforme.tvPourLesTests = true;
+      final c = TextEditingController();
+      await tester.pumpWidget(appli(c));
+      await tester.tap(find.byType(SaisieTv));
+      await tester.pumpAndSettle();
+
+      // De « a » vers la droite, jusqu'au milieu de la rangée : le focus ne
+      // doit jamais se poser sur la feuille elle-même (défaut du 12/12).
+      for (int i = 0; i < 5; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump();
+      expect(c.text, 'f');
+
+      // Retour ferme la feuille.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(ClavierTvFeuille), findsNothing);
     });
   });
 }

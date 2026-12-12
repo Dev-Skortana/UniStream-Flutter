@@ -192,7 +192,13 @@ class _ClavierTvFeuilleState extends State<ClavierTvFeuille> {
   KeyEventResult _clavierPhysique(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
     final LogicalKeyboardKey k = event.logicalKey;
-    debugPrint('[Clavier] touche reçue : ${k.debugName}');
+    // Retour ferme la feuille ici même, sans dépendre du reste de l'appli.
+    if (k == LogicalKeyboardKey.goBack ||
+        k == LogicalKeyboardKey.escape ||
+        k == LogicalKeyboardKey.browserBack) {
+      Navigator.of(context).maybePop();
+      return KeyEventResult.handled;
+    }
     if (k == LogicalKeyboardKey.backspace) {
       _changer(ClavierTv.effacer);
       return KeyEventResult.handled;
@@ -217,7 +223,13 @@ class _ClavierTvFeuilleState extends State<ClavierTvFeuille> {
         ClavierTv.page(accents: _accents, majuscules: _majuscules);
     return FocusScope(
       node: _zone,
+      // canRequestFocus false : ce Focus ne sert qu'à écouter les touches.
+      // Focusable, il couvrait toute la feuille et les flèches pouvaient s'y
+      // poser (son centre était « la touche la plus proche » à droite des
+      // touches du milieu) : contour invisible, plus aucune touche atteinte.
       child: Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
       onKeyEvent: _clavierPhysique,
       child: SafeArea(
         child: Padding(
