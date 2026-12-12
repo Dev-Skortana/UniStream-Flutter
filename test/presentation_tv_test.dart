@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:unistream/Models/Ajout_Oeuvre.dart';
 import 'package:unistream/Models/Assistant.dart';
+import 'package:unistream/Services/Features/Assistant/Presentation_Assistant.dart';
 import 'package:unistream/Services/Features/Assistant/Presentation_Tv.dart';
 
 VersionTrouvee carte(String cle, String titre) => VersionTrouvee.depuisJson(
@@ -57,5 +58,39 @@ void main() {
     expect(PresentationTv.rang(9), '10');
     expect(PresentationTv.questions, hasLength(4));
     expect(PresentationTv.relances.map((r) => r.$1), ['En VF', 'Autre chose', 'Plus court']);
+  });
+
+  test('réponse sans carte : les cartes de l\'échange précédent restent', () {
+    final v = PresentationTv.derniere([
+      echange('court ?', [SegmentOeuvres([carte('a', 'Dr Stone'), carte('b', 'Dandadan')])]),
+      echange('Plutôt en VF', [const SegmentTexte('Les deux existent en VF.')]),
+    ])!;
+    expect(v.oeuvres.map((o) => o.cle), ['a', 'b']);
+  });
+
+  test('pendant la réponse, pas de cartes reprises (elles arrivent peut-être)', () {
+    final v = PresentationTv.derniere([
+      echange('court ?', [SegmentOeuvres([carte('a', 'Dr Stone')])]),
+      echange('Plutôt en VF', [], fin: FinReponse.enCours),
+    ])!;
+    expect(v.oeuvres, isEmpty);
+  });
+
+  group('texte nettoyé (filet : le serveur doit l\'empêcher)', () {
+    test('appel d\'outil écrit à la main', () {
+      expect(
+          PresentationAssistant.nettoyer('Lequel préfères-tu ?\n\n<call:montrer_oeuvres cles=["A|/x.html","B|/y.html"]/>'),
+          'Lequel préfères-tu ?');
+    });
+    test('HTML, bouton et clé', () {
+      expect(
+          PresentationAssistant.nettoyer(
+              'Je te conseille Dandadan.\n\n<br>\n<button>regarder</button> (cle: K|/s/19771-dan-da-dan.html, saison: 1, episode: 6)'),
+          'Je te conseille Dandadan.');
+    });
+    test('un texte normal ne bouge pas', () {
+      const t = 'Frieren (VF) : 28 épisodes, < 30 min chacun.';
+      expect(PresentationAssistant.nettoyer(t), t);
+    });
   });
 }

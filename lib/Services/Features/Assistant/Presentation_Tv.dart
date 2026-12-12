@@ -16,7 +16,9 @@ class VueTv {
   /// Ligne d'attente (« Je cherche sur 8 sites… ») tant que la réponse s'écrit.
   final String? attente;
 
-  /// Toutes les cartes de la réponse, sans doublon de clé.
+  /// Toutes les cartes de la réponse, sans doublon de clé. Une réponse sans carte (« Plutôt en VF »,
+  /// qui parle des œuvres déjà montrées) garde celles de l'échange précédent : sinon la colonne de
+  /// droite se viderait au moment où l'on parle d'elles.
   final List<VersionTrouvee> oeuvres;
   final List<ActionProposee> actions;
   final bool enCours;
@@ -70,7 +72,7 @@ class PresentationTv {
     for (final s in r.segments) {
       switch (s) {
         case SegmentTexte(:final texte):
-          final t = texte.trim();
+          final t = PresentationAssistant.nettoyer(texte);
           if (t.isNotEmpty) textes.add(t);
         case SegmentOeuvres(oeuvres: final liste):
           for (final o in liste) {
@@ -80,6 +82,19 @@ class PresentationTv {
           actions.add(action);
         case SegmentEtape(:final libelle):
           etape = libelle;
+      }
+    }
+    if (oeuvres.isEmpty && r.terminee) {
+      for (final precedent in echanges.reversed.skip(1)) {
+        final anciennes = [
+          for (final s in precedent.reponse.segments)
+            if (s is SegmentOeuvres) ...s.oeuvres,
+        ];
+        if (anciennes.isEmpty) continue;
+        for (final o in anciennes) {
+          if (cles.add(o.cle)) oeuvres.add(o);
+        }
+        break;
       }
     }
     return VueTv(

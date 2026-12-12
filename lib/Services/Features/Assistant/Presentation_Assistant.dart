@@ -73,6 +73,20 @@ class PresentationAssistant {
         FinReponse.erreur || FinReponse.silence => r.erreur ?? 'L\'assistant n\'a pas pu répondre',
       };
 
+  /// Texte du modèle prêt à afficher : le contrat dit « ni balise ni URL », mais un modèle laisse parfois
+  /// passer un appel d'outil écrit à la main (`<call:montrer_oeuvres …/>`), du HTML (`<br>`,
+  /// `<button>…</button>`) ou une clé (`(cle: …)`). On les retire plutôt que de les montrer.
+  /// Le serveur doit les empêcher : ceci n'est qu'un filet.
+  static String nettoyer(String texte) {
+    var t = texte
+        .replaceAll(RegExp(r'<call:[^>]*>', dotAll: true), '')
+        .replaceAll(RegExp(r'<button[^>]*>.*?</button>', caseSensitive: false, dotAll: true), '')
+        .replaceAll(RegExp(r'</?[a-zA-Z][a-zA-Z0-9]*(\s[^<>]*)?/?>'), '')
+        .replaceAll(RegExp(r'\(\s*cl[eé]\s*:[^)]*\)', caseSensitive: false), '');
+    t = t.replaceAll(RegExp(r'[ \t]+\n'), '\n').replaceAll(RegExp(r'\n{3,}'), '\n\n');
+    return t.trim();
+  }
+
   /// « 22 h 41 »
   static String heure(DateTime d) => '${d.hour} h ${d.minute.toString().padLeft(2, '0')}';
 }

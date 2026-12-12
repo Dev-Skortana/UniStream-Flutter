@@ -355,7 +355,7 @@ class ViewAssistantState extends State<ViewAssistant> {
           child: switch (b) {
             BlocSegment(segment: SegmentEtape(:final libelle)) => _ligneAttente(context, libelle),
             BlocSegment(segment: SegmentTexte(:final texte)) =>
-              SelectableText(texte, style: const TextStyle(fontSize: 15, height: 1.5)),
+              SelectableText(PresentationAssistant.nettoyer(texte), style: const TextStyle(fontSize: 15, height: 1.5)),
             BlocSegment(segment: SegmentOeuvres(:final oeuvres)) => _cartes(context, vm, oeuvres),
             BlocActions(:final actions) => Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final a in actions) _boutonAction(context, vm, a, r.segments),

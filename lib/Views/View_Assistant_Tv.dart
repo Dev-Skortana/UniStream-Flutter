@@ -198,8 +198,11 @@ class _CorpsAssistantTvState extends State<CorpsAssistantTv> {
         const SizedBox(width: 48),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const _Surtitre('PROPOSÉS'),
-            const SizedBox(height: 16),
+            // rien à proposer (réponse terminée sans carte) : pas de titre au-dessus du vide
+            if (vue.oeuvres.isNotEmpty || vue.enCours) ...[
+              const _Surtitre('PROPOSÉS'),
+              const SizedBox(height: 16),
+            ],
             if (vue.attente != null) ...[
               _LigneAttente(vue.attente!),
               const SizedBox(height: 16),
