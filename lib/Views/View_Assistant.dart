@@ -12,6 +12,7 @@ import 'package:unistream/ViewModels/ViewModel_Assistant.dart';
 import 'package:unistream/Views/Helpers/Mise_En_Page.dart';
 import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Templates/Icone_Assistant.dart';
+import 'package:unistream/Views/Templates/Saisie_Tv.dart';
 import 'package:unistream/Views/View_Ajout_Oeuvre.dart';
 import 'package:unistream/Views/View_Detail.dart';
 import 'package:unistream/Views/View_Ecoute.dart';
@@ -514,7 +515,17 @@ class ViewAssistantState extends State<ViewAssistant> {
             ),
           Row(children: [
             Expanded(
-              child: TextField(
+              // TV : clavier de l'appli (le clavier du système n'y est pas
+              // navigable à la télécommande).
+              child: SaisieTv(
+                controleur: _saisie,
+                titre: 'Ta demande',
+                libelleValider: 'Envoyer',
+                actif: libre,
+                autofocus: widget.questionPreparee != null,
+                rayon: BorderRadius.circular(24),
+                onValider: (_) => _envoyer(vm),
+                champ: TextField(
                 controller: _saisie,
                 autofocus: widget.questionPreparee != null,
                 enabled: libre || enCours,
@@ -531,6 +542,7 @@ class ViewAssistantState extends State<ViewAssistant> {
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
                 ),
+              ),
               ),
             ),
             if (CapacitesPlateforme.voixEntree && !enCours) ...[

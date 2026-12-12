@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:unistream/Views/Templates/Bouton_Theme.dart';
 import 'package:unistream/Views/Templates/Rangee_Puces.dart';
+import 'package:unistream/Views/Templates/Saisie_Tv.dart';
 import 'package:gathering_datas_videos_from_web/gathering_datas_videos_from_web.dart';
 import 'package:unistream/Models/Ajout_Oeuvre.dart';
 import 'package:unistream/ViewModels/ViewModel_Ajout_Oeuvre.dart';
@@ -115,7 +116,15 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
               subtitle: Text('Ajoute UNISTREAM_API_URL et UNISTREAM_API_CLE dans config.json'),
             ),
           // la saisie n'est jamais bloquée par une recherche en cours (seulement par une lecture ou un ajout)
-          TextField(
+          SaisieTv(
+            controleur: _recherche,
+            titre: 'Titre à chercher',
+            libelleValider: 'Chercher',
+            actif: !occupe,
+            onChanged: vm.saisir,
+            onValider: vm.rechercher,
+            rayon: BorderRadius.circular(4),
+            champ: TextField(
             controller: _recherche,
             enabled: !occupe,
             textInputAction: TextInputAction.search,
@@ -135,6 +144,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
                         vm.saisir('');
                       }),
             ),
+          ),
           ),
         ]),
       ),
@@ -323,11 +333,18 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
         ),
       ]),
       const SizedBox(height: 12),
-      TextField(
-        controller: _titre,
-        enabled: !occupe,
-        onSubmitted: vm.changerTitre,
-        decoration: const InputDecoration(labelText: 'Titre dans la bibliothèque', border: OutlineInputBorder()),
+      SaisieTv(
+        controleur: _titre,
+        titre: 'Titre dans la bibliothèque',
+        actif: !occupe,
+        onValider: vm.changerTitre,
+        rayon: BorderRadius.circular(4),
+        champ: TextField(
+          controller: _titre,
+          enabled: !occupe,
+          onSubmitted: vm.changerTitre,
+          decoration: const InputDecoration(labelText: 'Titre dans la bibliothèque', border: OutlineInputBorder()),
+        ),
       ),
       if (a.dejaPresent)
         const ListTile(
