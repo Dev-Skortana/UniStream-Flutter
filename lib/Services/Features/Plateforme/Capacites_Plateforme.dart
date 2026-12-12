@@ -16,12 +16,18 @@ class CapacitesPlateforme {
 
   static bool _tv = false;
 
+  /// Développement : `--dart-define=FORCER_TV=true` affiche l'appli comme sur une TV, sur n'importe
+  /// quelle plateforme (PC : flèches, Entrée, Échap remplacent la télécommande). Jamais dans un build
+  /// distribué : la valeur est figée à la compilation, fausse par défaut.
+  static const bool tvForcee = bool.fromEnvironment('FORCER_TV');
+
   /// Android TV / Google TV (`FEATURE_LEANBACK`), lu une fois au démarrage par [detecterTv].
   /// Une TV reste « mobile » pour le reste (Android) : seule la saisie change.
-  static bool get tv => _tv && _p == TargetPlatform.android;
+  static bool get tv => tvForcee || (_tv && _p == TargetPlatform.android);
 
   /// À appeler dans main(), avant le premier écran. Sans réponse du canal natif : pas une TV.
   static Future<void> detecterTv() async {
+    if (tvForcee) debugPrint('[Plateforme] TV forcée (FORCER_TV)');
     if (kIsWeb || _p != TargetPlatform.android) return;
     try {
       _tv = await const MethodChannel('unistream/plateforme').invokeMethod<bool>('estTv') ?? false;
