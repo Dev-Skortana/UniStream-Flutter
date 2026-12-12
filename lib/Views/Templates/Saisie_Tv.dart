@@ -59,22 +59,36 @@ class SaisieTv extends StatelessWidget {
   }
 
   Future<void> _ouvrir(BuildContext context) async {
-    final bool? valide = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: false,
-      // Material 3 limite une feuille à 640 px : trop étroit pour la rangée
-      // de commandes (environ 700 px).
-      constraints: const BoxConstraints(maxWidth: 760),
-      builder: (_) => ClavierTvFeuille(
-        controleur: controleur,
-        titre: titre,
-        onChanged: onChanged,
-        libelleValider: libelleValider,
-      ),
-    );
-    if (valide == true) onValider?.call(controleur.text);
+    final bool valide = await ouvrirClavierTv(context,
+        controleur: controleur, titre: titre, onChanged: onChanged, libelleValider: libelleValider);
+    if (valide) onValider?.call(controleur.text);
   }
+}
+
+/// Ouvre le clavier de l'appli ([ClavierTvFeuille]) sur [controleur].
+/// Rend true si l'utilisateur a validé, false s'il a fermé (Retour).
+Future<bool> ouvrirClavierTv(
+  BuildContext context, {
+  required TextEditingController controleur,
+  required String titre,
+  ValueChanged<String>? onChanged,
+  String libelleValider = 'Valider',
+}) async {
+  final bool? valide = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: false,
+    // Material 3 limite une feuille à 640 px : trop étroit pour la rangée
+    // de commandes (environ 700 px).
+    constraints: const BoxConstraints(maxWidth: 760),
+    builder: (_) => ClavierTvFeuille(
+      controleur: controleur,
+      titre: titre,
+      onChanged: onChanged,
+      libelleValider: libelleValider,
+    ),
+  );
+  return valide == true;
 }
 
 /// Le clavier de l'appli sur TV : aperçu du texte, grille de touches,

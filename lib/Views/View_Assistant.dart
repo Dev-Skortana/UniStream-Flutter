@@ -14,6 +14,7 @@ import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Templates/Icone_Assistant.dart';
 import 'package:unistream/Views/Templates/Saisie_Tv.dart';
 import 'package:unistream/Views/View_Ajout_Oeuvre.dart';
+import 'package:unistream/Views/View_Assistant_Tv.dart';
 import 'package:unistream/Views/View_Detail.dart';
 import 'package:unistream/Views/View_Ecoute.dart';
 
@@ -147,6 +148,7 @@ class ViewAssistantState extends State<ViewAssistant> {
 
   @override
   Widget build(BuildContext context) {
+    if (CapacitesPlateforme.tv) return _buildTv(context);
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
@@ -189,6 +191,44 @@ class ViewAssistantState extends State<ViewAssistant> {
               Expanded(child: vm.echanges.value.isEmpty ? _premierContact(context) : _conversation(context, vm)),
               _barreSaisie(context, vm),
             ]),
+          );
+        },
+      ),
+    );
+  }
+
+  /// TV (maquette, écrans 10 à 13) : même ViewModel, autre affichage.
+  Widget _buildTv(BuildContext context) {
+    return Scaffold(
+      body: FutureBuilder<ViewmodelAssistant>(
+        future: _viewmodel,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError || snapshot.data == null) {
+            return Center(child: Text('Impossible d\'ouvrir l\'assistant : ${snapshot.error}'));
+          }
+          final vm = snapshot.data!;
+          return ListenableBuilder(
+            listenable: Listenable.merge([vm.echanges, vm.enCours, vm.indisponible, vm.enPauseJusqua, vm.bibliotheque]),
+            builder: (context, _) => CorpsAssistantTv(
+              vm: vm,
+              saisie: _saisie,
+              poser: (q) {
+                if (!vm.peutEnvoyer) return;
+                _preparerLecture(SaisieAssistant.texte);
+                vm.envoyer(q);
+              },
+              envoyerSaisie: () => _envoyer(vm),
+              arreter: () => _arreter(vm),
+              nouvelle: () {
+                unawaited(_lecteur.arreter());
+                vm.nouvelleConversation();
+              },
+              reessayer: () => _reessayer(vm),
+              ouvrir: (o, a) => _ouvrirOeuvre(context, vm, o, a),
+            ),
           );
         },
       ),

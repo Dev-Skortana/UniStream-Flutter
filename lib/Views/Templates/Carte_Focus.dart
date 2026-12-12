@@ -23,6 +23,9 @@ class CarteFocus extends StatefulWidget {
   /// le focus ne doit jamais devenir invisible).
   final bool contourToujours;
 
+  /// Pour viser la carte (requestFocus) depuis l'écran qui la contient.
+  final FocusNode? focusNode;
+
   const CarteFocus({
     super.key,
     required this.child,
@@ -31,6 +34,7 @@ class CarteFocus extends StatefulWidget {
     this.autofocus = false,
     this.grossissement = 1.06,
     this.contourToujours = false,
+    this.focusNode,
   });
 
   @override
@@ -68,6 +72,7 @@ class _CarteFocusState extends State<CarteFocus> {
       duration: const Duration(milliseconds: 120),
       child: InkWell(
         onTap: widget.onTap,
+        focusNode: widget.focusNode,
         autofocus: widget.autofocus,
         borderRadius: widget.rayon,
         focusColor: Colors.transparent,
