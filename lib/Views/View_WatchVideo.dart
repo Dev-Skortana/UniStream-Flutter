@@ -765,9 +765,26 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
 
   /// Retour : on remonte d'abord l'historique de la WebView,
   /// et on ne quitte l'écran que lorsqu'il est vide.
+  /// Deux Retour en moins de 2 s quittent toujours l'écran : rien (plein
+  /// écran qui ne se ferme pas, historique rempli par les pubs) ne doit
+  /// pouvoir y enfermer.
+  DateTime _dernierRetour = DateTime.fromMillisecondsSinceEpoch(0);
+
   Future<void> _gererRetour() async {
     final InAppWebViewController? controller = _webViewController;
+    final DateTime maintenant = DateTime.now();
+    final bool insiste =
+        maintenant.difference(_dernierRetour) < const Duration(seconds: 2);
+    _dernierRetour = maintenant;
+    if (insiste) {
+      debugPrint("[Lecture] Retour : second appui, sortie de l'écran");
+      if (_pleinEcran) _sortirPleinEcran();
+      if (_fenetrePleinEcran) await _pleinEcranFenetre(false);
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
     if (_pleinEcran && controller != null) {
+      debugPrint("[Lecture] Retour : sortie du plein écran du lecteur");
       // Retour sort du plein écran du lecteur, sans quitter l'écran.
       try {
         await controller.evaluateJavascript(
@@ -782,10 +799,16 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
       await _pleinEcranFenetre(false);
       return;
     }
-    if (controller != null && await controller.canGoBack()) {
+    // TV : pas d'historique de la page. Les iframes du lecteur et les pubs y
+    // ajoutent des entrées invisibles : Retour semblait ne rien faire.
+    if (!CapacitesPlateforme.tv &&
+        controller != null &&
+        await controller.canGoBack()) {
+      debugPrint("[Lecture] Retour : page précédente du site");
       await controller.goBack();
       return;
     }
+    debugPrint("[Lecture] Retour : sortie de l'écran");
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -946,18 +969,46 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// Identifiants des touchers simulés : loin de ceux d'un vrai écran tactile.
   static int _pointeurSimule = 1 << 20;
 
-  /// OK (et lecture/pause) sur la WebView : un toucher au centre du lecteur.
+  /// Dernier toucher simulé : deux OK rapprochés feraient un double toucher,
+  /// que bien des lecteurs prennent pour « plein écran ».
+  DateTime _dernierToucher = DateTime.fromMillisecondsSinceEpoch(0);
+
+  static const MethodChannel _plateforme = MethodChannel('unistream/plateforme');
+
+  /// Télécommande sur la WebView (TV) :
+  /// - OK, Entrée, lecture/pause : un toucher au centre du lecteur ;
+  /// - ← → (et avance, retour rapides) : passés au lecteur de la page, qui
+  ///   recule ou avance s'il gère les flèches (la plupart le font) ;
+  /// - ↑ ↓ : laissés à Flutter, vers la barre (Retour, épisodes), qui
+  ///   apparaît à chaque touche.
   KeyEventResult _toucheLecteur(FocusNode _, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    _montrerCommandes();
     final LogicalKeyboardKey k = event.logicalKey;
-    if (k != LogicalKeyboardKey.select &&
-        k != LogicalKeyboardKey.enter &&
-        k != LogicalKeyboardKey.numpadEnter &&
-        k != LogicalKeyboardKey.mediaPlayPause) {
-      return KeyEventResult.ignored;
+    if (k == LogicalKeyboardKey.select ||
+        k == LogicalKeyboardKey.enter ||
+        k == LogicalKeyboardKey.numpadEnter ||
+        k == LogicalKeyboardKey.mediaPlayPause) {
+      if (event is KeyDownEvent) _toucherLecteur();
+      return KeyEventResult.handled;
     }
-    _toucherLecteur();
+    final int? code = switch (k) {
+      LogicalKeyboardKey.arrowLeft || LogicalKeyboardKey.mediaRewind => 21, // KEYCODE_DPAD_LEFT
+      LogicalKeyboardKey.arrowRight || LogicalKeyboardKey.mediaFastForward => 22, // KEYCODE_DPAD_RIGHT
+      _ => null,
+    };
+    if (code == null) return KeyEventResult.ignored;
+    _passerTouche(code);
     return KeyEventResult.handled;
+  }
+
+  Future<void> _passerTouche(int code) async {
+    try {
+      final bool? ok = await _plateforme.invokeMethod<bool>('toucheWebView', {'code': code});
+      if (ok != true) debugPrint("[Lecture] touche $code : aucune WebView affichée");
+    } catch (e) {
+      debugPrint("[Lecture] touche $code non transmise : $e");
+    }
   }
 
   /// Le lecteur est presque toujours dans une iframe d'un autre site : le
@@ -971,6 +1022,9 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   void _toucherLecteur() {
     final RenderObject? objet = _cleWebView.currentContext?.findRenderObject();
     if (objet is! RenderBox || !objet.hasSize) return;
+    final DateTime maintenant = DateTime.now();
+    if (maintenant.difference(_dernierToucher) < const Duration(milliseconds: 600)) return;
+    _dernierToucher = maintenant;
     final Offset centre = objet.localToGlobal(objet.size.center(Offset.zero));
     final int id = _pointeurSimule++;
     debugPrint("[Lecture] OK : toucher simulé au centre du lecteur");
