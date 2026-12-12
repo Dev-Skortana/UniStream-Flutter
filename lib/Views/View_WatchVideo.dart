@@ -327,6 +327,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   @override
   void dispose() {
     _focusLecteur.dispose();
+    _focusRetourBarre.dispose();
     // Le widget InAppWebView détruit LUI-MÊME son contrôleur : l'appeler ici
     // une deuxième fois provoquait « used after being disposed ».
     _webViewController = null;
@@ -966,6 +967,9 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
 
   final FocusNode _focusLecteur = FocusNode(debugLabel: 'lecteur');
 
+  /// Bouton Retour de la barre : là où ↑ amène le focus depuis le lecteur.
+  final FocusNode _focusRetourBarre = FocusNode(debugLabel: 'barre · retour');
+
   /// Identifiants des touchers simulés : loin de ceux d'un vrai écran tactile.
   static int _pointeurSimule = 1 << 20;
 
@@ -979,7 +983,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// - OK, Entrée, lecture/pause : un toucher au centre du lecteur ;
   /// - ← → (et avance, retour rapides) : passés au lecteur de la page, qui
   ///   recule ou avance s'il gère les flèches (la plupart le font) ;
-  /// - ↑ ↓ : laissés à Flutter, vers la barre (Retour, épisodes), qui
+  /// - ↑ ↓ : focus sur le bouton Retour de la barre (Retour, épisodes), qui
   ///   apparaît à chaque touche.
   KeyEventResult _toucheLecteur(FocusNode _, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
@@ -990,6 +994,17 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
         k == LogicalKeyboardKey.numpadEnter ||
         k == LogicalKeyboardKey.mediaPlayPause) {
       if (event is KeyDownEvent) _toucherLecteur();
+      return KeyEventResult.handled;
+    }
+    // ↑ ↓ : vers la barre. Le parcours aux flèches ne peut pas y mener seul :
+    // la barre est posée PAR-DESSUS la WebView, ses boutons sont à
+    // l'intérieur du rectangle du lecteur, donc jamais « au-dessus » de lui.
+    if (k == LogicalKeyboardKey.arrowUp || k == LogicalKeyboardKey.arrowDown) {
+      if (_focusRetourBarre.context == null) return KeyEventResult.ignored; // pas de barre (page complète)
+      if (event is KeyDownEvent) {
+        debugPrint("[Lecture] ${k == LogicalKeyboardKey.arrowUp ? '↑' : '↓'} : focus sur la barre");
+        _focusRetourBarre.requestFocus();
+      }
       return KeyEventResult.handled;
     }
     final int? code = switch (k) {
@@ -1231,6 +1246,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(children: [
             IconButton(
+              focusNode: _focusRetourBarre,
               tooltip: "Retour",
               icon: const Icon(Icons.arrow_back),
               onPressed: () => Navigator.of(context).maybePop(),
