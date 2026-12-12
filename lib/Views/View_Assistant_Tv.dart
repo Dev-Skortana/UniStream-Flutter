@@ -429,16 +429,26 @@ class _Bouton extends StatelessWidget {
         borderRadius: rayon,
         border: pointilles ? Border.all(color: c.outlineVariant, width: 1.5) : null,
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (icone != null) ...[
-          Icon(icone, size: 20, color: plein ? c.onPrimary : c.primary),
-          const SizedBox(width: 10),
-        ],
-        if (diese)
-          Text('#', style: TextStyle(fontFamily: policeTitres, fontWeight: FontWeight.w800, fontSize: 16, color: c.primary)),
-        Text(libelle,
-            style: TextStyle(fontSize: compact ? 15 : 16, fontWeight: plein ? FontWeight.w700 : FontWeight.w500, color: texte)),
-      ]),
+      // Dans une colonne étroite (actions, 280 de large), un libellé long se
+      // coupe avec « … » ; dans une Row (barre du bas, en-tête), la largeur
+      // reçue est infinie et un Flexible y serait une erreur : le texte garde
+      // alors sa taille naturelle.
+      child: LayoutBuilder(builder: (context, contraintes) {
+        final etiquette = Text(libelle,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: compact ? 15 : 16, fontWeight: plein ? FontWeight.w700 : FontWeight.w500, color: texte));
+        return Row(mainAxisSize: MainAxisSize.min, children: [
+          if (icone != null) ...[
+            Icon(icone, size: 20, color: plein ? c.onPrimary : c.primary),
+            const SizedBox(width: 10),
+          ],
+          if (diese)
+            Text('#', style: TextStyle(fontFamily: policeTitres, fontWeight: FontWeight.w800, fontSize: 16, color: c.primary)),
+          if (contraintes.hasBoundedWidth) Flexible(child: etiquette) else etiquette,
+        ]);
+      }),
     );
     return CarteFocus(
         rayon: rayon, grossissement: 1.04, focusNode: focusNode, onTap: actif ? onTap : () {}, child: contenu);
