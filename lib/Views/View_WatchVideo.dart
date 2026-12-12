@@ -218,6 +218,8 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     super.initState();
     _ecransOuverts++;
     if (CapacitesPlateforme.bureau) HardwareKeyboard.instance.addHandler(_clavier);
+    // TV : ↑ ↓ pendant que la page a le focus Android, signalés par MainActivity.
+    if (CapacitesPlateforme.tv) _plateforme.setMethodCallHandler(_appelNatif);
     _definirSite(widget.UrlSiteVideo);
     _nomDuSite = _nom(nameSite);
     // Dit si le serveur a fourni des sélecteurs : une trace [Cinéma] restée
@@ -326,6 +328,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
 
   @override
   void dispose() {
+    if (CapacitesPlateforme.tv) _plateforme.setMethodCallHandler(null);
     _focusLecteur.dispose();
     _focusRetourBarre.dispose();
     // Le widget InAppWebView détruit LUI-MÊME son contrôleur : l'appeler ici
@@ -1002,8 +1005,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     if (k == LogicalKeyboardKey.arrowUp || k == LogicalKeyboardKey.arrowDown) {
       if (_focusRetourBarre.context == null) return KeyEventResult.ignored; // pas de barre (page complète)
       if (event is KeyDownEvent) {
-        debugPrint("[Lecture] ${k == LogicalKeyboardKey.arrowUp ? '↑' : '↓'} : focus sur la barre");
-        _focusRetourBarre.requestFocus();
+        _allerALaBarre(k == LogicalKeyboardKey.arrowUp ? '↑' : '↓');
       }
       return KeyEventResult.handled;
     }
@@ -1015,6 +1017,23 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     if (code == null) return KeyEventResult.ignored;
     _passerTouche(code);
     return KeyEventResult.handled;
+  }
+
+  Future<dynamic> _appelNatif(MethodCall appel) async {
+    if (appel.method != 'versBarre' || !mounted) return null;
+    _allerALaBarre('↑↓ (page)');
+    return null;
+  }
+
+  /// Affiche la barre et met le focus sur son bouton Retour.
+  void _allerALaBarre(String origine) {
+    if (_focusRetourBarre.context == null) {
+      debugPrint("[Lecture] $origine : pas de barre (page complète)");
+      return;
+    }
+    debugPrint("[Lecture] $origine : focus sur la barre");
+    _montrerCommandes();
+    _focusRetourBarre.requestFocus();
   }
 
   Future<void> _passerTouche(int code) async {

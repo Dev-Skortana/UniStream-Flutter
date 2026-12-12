@@ -94,6 +94,7 @@ class MyApp extends StatelessWidget {
       darkTheme: darkMode,
       themeMode: context.watch<ThemeController>().value,
       navigatorKey: navigateur,
+      navigatorObservers: [_TraceNavigation()],
       // Flèches : défilement en douceur jusqu'à l'élément qui prend le focus.
       builder: (context, enfant) => FocusTraversalGroup(
         policy: DefilementFocus.politique(),
@@ -103,4 +104,12 @@ class MyApp extends StatelessWidget {
       home: AnimatedSplashScreenWidget(),
     );
   }
+}
+
+/// Trace chaque écran retiré : deux lignes pour un seul Retour signalent une
+/// touche livrée deux fois.
+class _TraceNavigation extends NavigatorObserver {
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      debugPrint('[Navigation] écran retiré : ${route.runtimeType}');
 }

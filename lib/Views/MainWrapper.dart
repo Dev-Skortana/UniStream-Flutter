@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 import 'package:unistream/Services/Features/Assistant/Lecteur_Vocal.dart';
 import 'package:unistream/Services/Features/Assistant/Raccourci_Assistant.dart';
 import 'package:unistream/ViewModels/ViewModel_Assistant.dart';
@@ -76,6 +78,25 @@ class MainWrapperState extends State<MainWrapper> {
     DisponibiliteAssistant.verifier();
   }
 
+  DateTime _dernierRetour = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _retourSurEcranPrincipal() {
+    final DateTime maintenant = DateTime.now();
+    if (maintenant.difference(_dernierRetour) < const Duration(seconds: 2)) {
+      debugPrint('[Retour] écran principal : second appui, sortie de l\'appli');
+      SystemNavigator.pop();
+      return;
+    }
+    _dernierRetour = maintenant;
+    debugPrint('[Retour] écran principal : premier appui, appli gardée');
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(
+        content: Text('Appuie encore sur Retour pour quitter'),
+        duration: Duration(seconds: 2),
+      ));
+  }
+
   @override
   Widget build(BuildContext context) {
     final couleurs = Theme.of(context).colorScheme;
@@ -93,7 +114,15 @@ class MainWrapperState extends State<MainWrapper> {
             child: ViewOutils(onBibliothequeModifiee: _rechargerBibliotheque)),
       ],
     );
-    return Scaffold(
+    return PopScope(
+      // TV : Retour sur l'écran principal ne quitte l'appli qu'au second
+      // appui (2 s). Un Retour de trop (double livraison de la touche, ou
+      // appui répété en sortant d'une fiche) ne ferme plus l'appli.
+      canPop: !CapacitesPlateforme.tv,
+      onPopInvokedWithResult: (bool sorti, Object? _) {
+        if (!sorti) _retourSurEcranPrincipal();
+      },
+      child: Scaffold(
       // Sur l'Accueil, le dégradé de la vedette passe sous la barre du haut ;
       // la barre redevient opaque dès que la page défile.
       extendBodyBehindAppBar: surAccueil,
@@ -167,6 +196,7 @@ class MainWrapperState extends State<MainWrapper> {
                       label: libelle),
               ],
             ),
+    ),
     );
   }
 }

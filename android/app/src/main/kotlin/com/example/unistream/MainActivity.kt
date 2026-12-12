@@ -12,12 +12,14 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var canal: MethodChannel? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // Ce que Dart ne peut pas faire seul : savoir si l'appli tourne sur une TV,
         // et passer une touche de la télécommande au lecteur d'une page web.
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "unistream/plateforme")
-            .setMethodCallHandler { appel, resultat ->
+        canal = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "unistream/plateforme")
+        canal?.setMethodCallHandler { appel, resultat ->
                 when (appel.method) {
                     "estTv" -> resultat.success(packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK))
                     "toucheWebView" -> {
@@ -39,6 +41,9 @@ class MainActivity : FlutterActivity() {
      * - vue cachée (WebView hors écran, taille nulle) : focus rendu à Flutter.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            Log.i("UniStream", "[Retour natif] touche Retour, focus sur ${currentFocus?.javaClass?.simpleName ?: "aucune"}")
+        }
         if (event.action == KeyEvent.ACTION_DOWN && estToucheNavigation(event.keyCode)) {
             val vue = currentFocus
             val flutter = findViewById<View>(FLUTTER_VIEW_ID)
@@ -47,10 +52,18 @@ class MainActivity : FlutterActivity() {
                 val cachee = vue == null || !vue.isShown || vue.width == 0 || vue.height == 0
                 val verticale = event.keyCode == KeyEvent.KEYCODE_DPAD_UP ||
                     event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
-                if (cachee || verticale) {
-                    Log.i("UniStream", "[Focus natif] touche ${event.keyCode} : focus repris à $nom" +
-                        (if (cachee) " (cachée)" else ""))
+                if (cachee) {
+                    Log.i("UniStream", "[Focus natif] touche ${event.keyCode} : focus repris à $nom (cachée)")
                     flutter.requestFocus()
+                } else if (verticale) {
+                    // Livrer la touche à Flutter ne suffit pas : son focus est
+                    // alors dans un état incertain (la WebView vient de le
+                    // perdre). On dit directement à l'écran de lecture d'aller
+                    // à la barre, et la touche s'arrête ici.
+                    Log.i("UniStream", "[Focus natif] touche ${event.keyCode} : focus repris à $nom, vers la barre")
+                    flutter.requestFocus()
+                    canal?.invokeMethod("versBarre", null)
+                    return true
                 }
             }
         }

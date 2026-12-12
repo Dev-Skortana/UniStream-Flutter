@@ -35,6 +35,7 @@ class RetourClavier extends StatelessWidget {
           // maybePop : ferme aussi une boîte de dialogue ou une feuille (ce
           // sont des routes) ; sur l'écran principal, ne fait rien.
           RetourIntent: CallbackAction<RetourIntent>(onInvoke: (_) {
+            debugPrint('[Retour] touche Retour reçue par Flutter');
             navigateur.currentState?.maybePop();
             return null;
           }),
