@@ -15,6 +15,7 @@ import 'package:unistream/Services/Databases/Reboot_Database_Manager.dart';
 import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
 import 'package:unistream/Views/MainWrapper.dart';
+import 'package:unistream/Views/Helpers/Defilement_Focus.dart';
 import 'package:unistream/Views/Helpers/Retour_Clavier.dart';
 import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Helpers/Theme_Controller.dart';
@@ -93,8 +94,12 @@ class MyApp extends StatelessWidget {
       darkTheme: darkMode,
       themeMode: context.watch<ThemeController>().value,
       navigatorKey: navigateur,
-      builder: (context, enfant) =>
-          RetourClavier(navigateur: navigateur, child: enfant ?? const SizedBox()),
+      // Flèches : défilement en douceur jusqu'à l'élément qui prend le focus.
+      builder: (context, enfant) => FocusTraversalGroup(
+        policy: DefilementFocus.politique(),
+        child: RetourClavier(
+            navigateur: navigateur, child: enfant ?? const SizedBox()),
+      ),
       home: AnimatedSplashScreenWidget(),
     );
   }
