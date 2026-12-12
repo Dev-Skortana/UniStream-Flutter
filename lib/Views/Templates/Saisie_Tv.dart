@@ -294,8 +294,13 @@ class _Touche extends StatelessWidget {
           width: largeur,
           height: 46,
           alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
           decoration: BoxDecoration(color: fond, borderRadius: rayon),
-          child: icone != null && largeur >= 84
+          // FittedBox : le libellé rétrécit plutôt que de déborder (texte
+          // agrandi dans l'accessibilité, police plus large).
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: icone != null && largeur >= 84
               ? Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(icone, size: 18, color: texte),
                   const SizedBox(width: 6),
@@ -303,6 +308,7 @@ class _Touche extends StatelessWidget {
                 ])
               : Text(libelle,
                   style: TextStyle(color: texte, fontSize: 18, fontWeight: FontWeight.w600)),
+          ),
         ),
       ),
     );
