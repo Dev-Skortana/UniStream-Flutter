@@ -9,7 +9,12 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: FocusTraversalGroup(
         policy: DefilementFocus.politique(),
-        child: SizedBox(
+        // Align : sans lui, l'écran impose ses contraintes serrées (800×600)
+        // et la hauteur de 300 est ignorée ; les 5 premières rangées
+        // tiendraient à l'écran et rien ne défilerait.
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: SizedBox(
           height: 300,
           child: ListView(
             controller: defilement,
@@ -21,6 +26,7 @@ void main() {
                 ),
             ],
           ),
+        ),
         ),
       ),
     ));
