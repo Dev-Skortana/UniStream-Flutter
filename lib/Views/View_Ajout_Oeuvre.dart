@@ -86,7 +86,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
           return ListenableBuilder(
             listenable: Listenable.merge([
               vm.occupe, vm.chercheEnCours, vm.etape, vm.erreur, vm.intitule, vm.groupes, vm.bibliotheque,
-              vm.filtres, vm.apercu,
+              vm.filtres, vm.apercu, vm.peutRelier,
               _recherche, // bouton « effacer » : visible dès qu'il y a du texte
             ]),
             builder: (context, _) => _contenu(context, vm),
@@ -275,7 +275,15 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
             const SizedBox(height: 4),
             Wrap(spacing: 6, runSpacing: 4, children: [
               for (final v in g.versions)
-                vm.possedee(v)
+                // présente par son titre mais œuvre non reliée : la puce s'ouvre pour proposer « Relier »
+                vm.possedee(v) && !vm.bibliotheque.value.oeuvres.contains(g.idOeuvre)
+                    ? ActionChip(
+                        avatar: const Icon(Icons.link_off, size: 16),
+                        label: Text(vm.libelleVersion(v, g)),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: '${v.titre} : dans la bibliothèque, pas relié au serveur',
+                        onPressed: occupe ? null : () => vm.choisir(v))
+                    : vm.possedee(v)
                     ? Chip(
                         avatar: const Icon(Icons.check, size: 16),
                         label: Text(vm.libelleVersion(v, g)),
@@ -346,7 +354,22 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
           decoration: const InputDecoration(labelText: 'Titre dans la bibliothèque', border: OutlineInputBorder()),
         ),
       ),
-      if (a.dejaPresent)
+      if (a.dejaPresent && vm.peutRelier.value) ...[
+        ListTile(
+          dense: true,
+          leading: const Icon(Icons.link_off, color: Colors.orange),
+          title: Text('« ${a.titre} » est déjà dans ta bibliothèque, mais relié à aucune œuvre du serveur : '
+              'pas de liens de lecture sur PC ni sur TV. Relie-le à cette fiche plutôt que de l\'ajouter.'),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: occupe ? null : vm.relier,
+            icon: const Icon(Icons.link),
+            label: Text('Relier mon « ${a.titre} » à cette fiche'),
+          ),
+        ),
+      ] else if (a.dejaPresent)
         const ListTile(
           dense: true,
           leading: Icon(Icons.warning_amber, color: Colors.orange),
