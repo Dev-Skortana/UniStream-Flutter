@@ -61,12 +61,12 @@ dependencies:
     git:
       url: https://github.com/Dev-Skortana/unistream_packages.git
       path: packages/gathering_datas_videos_from_web
-      ref: a213824
+      ref: 0e7f3d3
   gathering_urls_videos_from_web:
     git:
       url: https://github.com/Dev-Skortana/unistream_packages.git
       path: packages/gathering_urls_videos_from_web
-      ref: a213824
+      ref: 0e7f3d3
 
 
 dev_dependencies:
