@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Épingle les deux paquets unistream_packages sur un commit, lock compris, sans chemin local.
 
