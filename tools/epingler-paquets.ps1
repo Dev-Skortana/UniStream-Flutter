@@ -7,17 +7,20 @@
   1. remplace les deux « ref: » du pubspec.yaml ;
   2. met pubspec_overrides.yaml de côté et refait le lock depuis GitHub ;
   3. vérifie le lock (deux resolved-ref sur le commit, aucun chemin local) ;
-  4. commite pubspec.yaml et pubspec.lock (et pousse avec -Pousser) ;
+  4. commite pubspec.yaml et pubspec.lock ; avec -Pousser, affiche la branche et sa branche suivie,
+     puis demande confirmation avant de pousser (-Oui pour ne pas la demander) ;
   5. remet l'environnement local : overrides, lock en « path », skip-worktree.
   L'étape 5 a lieu même en cas d'erreur.
 
 .EXAMPLE
   .\tools\epingler-paquets.ps1 bd05c17
   .\tools\epingler-paquets.ps1 bd05c17 -Pousser
+  .\tools\epingler-paquets.ps1 bd05c17 -Pousser -Oui
 #>
 param(
   [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-f]{7,40}$')][string]$Hash,
-  [switch]$Pousser
+  [switch]$Pousser,
+  [switch]$Oui
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,6 +34,22 @@ function Echec($texte) { throw "[epingler-paquets] $texte" }
 # Rien d'autre en cours : le commit ne doit contenir que l'épinglage.
 $sale = git status --porcelain --untracked-files=no
 if ($sale) { Echec "modifications en cours, à commiter ou à mettre de côté d'abord :`n$sale" }
+
+# Où ira le commit, et où ira le push : dit avant de toucher à quoi que ce soit.
+$branche = git rev-parse --abbrev-ref HEAD
+if ($branche -eq 'HEAD') { Echec "HEAD détachée : se placer sur une branche d'abord" }
+# Windows PowerShell 5.1 transforme la sortie d'erreur d'un programme en erreur bloquante quand
+# ErrorActionPreference vaut Stop : « pas de branche suivie » ne doit pas arrêter le script ici.
+$ErrorActionPreference = 'Continue'
+$suivie = git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>$null
+if ($LASTEXITCODE -ne 0) { $suivie = $null }
+$ErrorActionPreference = 'Stop'
+Write-Host "Branche : $branche" -ForegroundColor Yellow
+if ($suivie) { Write-Host "Suivie  : $suivie" -ForegroundColor Yellow }
+else { Write-Host "Suivie  : aucune" -ForegroundColor Yellow }
+if ($Pousser -and -not $suivie) {
+  Echec "« $branche » n'a pas de branche suivie : git branch --set-upstream-to=origin/$branche, ou relancer sans -Pousser"
+}
 
 $overrides = Join-Path $racine 'pubspec_overrides.yaml'
 $overridesOff = "$overrides.off"
@@ -65,8 +84,13 @@ try {
   git commit -m "Paquets unistream_packages épinglés sur $Hash (lock compris)"
   if ($LASTEXITCODE -ne 0) { Echec "git commit a échoué" }
   if ($Pousser) {
-    git push
-    if ($LASTEXITCODE -ne 0) { Echec "git push a échoué" }
+    $reponse = if ($Oui) { 'o' } else { Read-Host "Pousser « $branche » vers « $suivie » ? (o/N)" }
+    if ($reponse -match '^(o|oui|y|yes)$') {
+      git push
+      if ($LASTEXITCODE -ne 0) { Echec "git push a échoué" }
+    } else {
+      Write-Host "Pas de push : commit gardé en local (git push quand tu veux)." -ForegroundColor Yellow
+    }
   }
   git show HEAD:pubspec.lock | Select-String 'resolved-ref'
 }
