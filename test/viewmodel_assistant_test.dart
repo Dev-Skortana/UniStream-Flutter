@@ -127,4 +127,17 @@ void main() {
     expect(vm.echanges.value.single.question, '#panne puis ok');
     vm.dispose();
   });
+
+  test('serveur muet : panneau « injoignable », retiré dès que /v1/sante répond', () {
+    final vm = ViewmodelAssistant(source: SourceManuelle(), plateforme: 'telephone');
+    DisponibiliteAssistant.etat.value = EtatAssistant.oui;
+    vm.suivreDisponibilite();
+    expect(vm.indisponible.value, isNull);
+    DisponibiliteAssistant.etat.value = EtatAssistant.muet;
+    expect(vm.indisponible.value, same(ViewmodelAssistant.serveurMuet));
+    DisponibiliteAssistant.etat.value = EtatAssistant.oui;
+    expect(vm.indisponible.value, isNull);
+    vm.dispose();
+    DisponibiliteAssistant.etat.value = EtatAssistant.muet; // après dispose : plus d'écoute, pas d'erreur
+  });
 }

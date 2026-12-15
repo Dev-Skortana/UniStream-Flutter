@@ -16,26 +16,77 @@ import 'package:unistream/Services/Features/Bibliotheque/Filtre_Bibliotheque.dar
 import 'package:unistream/Services/Features/Bibliotheque/Lecture_Bibliotheque.dart';
 import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
 
+/// Ce que l'appli sait de l'assistant. « Le serveur dit non » et « le serveur ne dit rien » sont deux
+/// choses : la première masque l'entrée (règle du 08/12), la seconde la garde et l'écran le dit.
+enum EtatAssistant {
+  oui,
+  non,
+  /// Aucune réponse de /v1/sante (redémarrage, Wi-Fi) : nouvel essai automatique.
+  muet,
+}
+
 /// Disponibilité de l'assistant, UNE source pour toutes ses entrées (barre du haut, Détail, recherche,
 /// tuile de l'Accueil) : elles apparaissent et disparaissent ensemble.
 /// Faux flux : toujours disponible. Serveur : le champ `assistant` de /v1/sante.
 class DisponibiliteAssistant {
-  static final ValueNotifier<bool> disponible = ValueNotifier(ConfigAssistant.fauxFlux);
+  static final ValueNotifier<EtatAssistant> etat = ValueNotifier(ConfigAssistant.fauxFlux
+      ? EtatAssistant.oui
+      : (ApiUnistreamConfig.configuree ? EtatAssistant.muet : EtatAssistant.non));
 
-  /// Au démarrage et au retour sur l'écran principal. Serveur muet : on garde la dernière réponse
-  /// connue (une coupure du Wi-Fi ne fait pas clignoter l'icône) ; « non » explicite : l'entrée disparaît.
-  static Future<void> verifier([ApiUnistream? api]) async {
+  /// Ce que suivent les entrées : visibles sauf si le serveur a dit non.
+  static final ValueNotifier<bool> disponible = ValueNotifier(etat.value != EtatAssistant.non);
+
+  /// Nouvel essai tant que le serveur est muet : 15 s, 30 s, 1 min, puis toutes les 2 min.
+  static Timer? _relance;
+  static int _essais = 0;
+  static Future<void>? _enCours;
+
+  static Duration delaiRelance(int essai) {
+    const plafond = Duration(minutes: 2);
+    final d = const Duration(seconds: 15) * (1 << essai.clamp(0, 4));
+    return d > plafond ? plafond : d;
+  }
+
+  static bool get relanceProgrammee => _relance?.isActive ?? false;
+
+  static void arreterRelances() {
+    _relance?.cancel();
+    _relance = null;
+    _essais = 0;
+  }
+
+  static void _poser(EtatAssistant e) {
+    etat.value = e;
+    disponible.value = e != EtatAssistant.non;
+  }
+
+  /// Au démarrage, au retour sur l'écran principal, à l'ouverture de l'assistant, puis tout seul tant
+  /// que le serveur est muet. Serveur muet après un « non » : on reste sur « non » (pas de clignotement).
+  static Future<void> verifier([ApiUnistream? api, bool relancer = true]) =>
+      _enCours ??= _verifier(api, relancer).whenComplete(() => _enCours = null);
+
+  static Future<void> _verifier(ApiUnistream? api, bool relancer) async {
     if (ConfigAssistant.fauxFlux) {
-      disponible.value = true;
+      _poser(EtatAssistant.oui);
       return;
     }
     if (api == null && !ApiUnistreamConfig.configuree) {
-      disponible.value = false;
+      _poser(EtatAssistant.non);
       return;
     }
     final r = await (api ?? ApiUnistream()).assistantDisponible();
     debugPrint('[Assistant] /v1/sante : assistant = ${r ?? 'serveur muet'}');
-    if (r != null) disponible.value = r;
+    if (r != null) {
+      arreterRelances();
+      _poser(r ? EtatAssistant.oui : EtatAssistant.non);
+      return;
+    }
+    if (etat.value != EtatAssistant.non) _poser(EtatAssistant.muet);
+    if (!relancer) return;
+    _relance?.cancel();
+    final d = delaiRelance(_essais++);
+    debugPrint('[Assistant] serveur muet : nouvel essai dans ${d.inSeconds} s');
+    _relance = Timer(d, () => verifier(api));
   }
 }
 
@@ -67,6 +118,11 @@ class ViewmodelAssistant {
   final ValueNotifier<EtatBibliotheque> bibliotheque = ValueNotifier(const EtatBibliotheque());
 
   StreamSubscription<EvenementSse>? _abonnement;
+  VoidCallback? _suiviEtat;
+
+  /// Panneau posé tant que /v1/sante ne répond pas ; retiré dès que le serveur revient.
+  static const Indisponibilite serveurMuet =
+      Indisponibilite('Serveur UniStream injoignable pour l\'instant : nouvel essai automatique.');
   Timer? _silence;
   Timer? _finPause; // efface le bandeau 429 à l'heure dite
   int _requete = 0; // numéro de la question en cours : un évènement d'une question annulée est ignoré
@@ -95,7 +151,26 @@ class ViewmodelAssistant {
     } catch (e) {
       debugPrint('[Assistant] état de la bibliothèque illisible : $e');
     }
+    vm.suivreDisponibilite();
+    unawaited(DisponibiliteAssistant.verifier());
     return vm;
+  }
+
+  /// Serveur muet : l'écran le dit au lieu de laisser poser une question vouée à l'échec ; le panneau
+  /// s'efface tout seul quand /v1/sante répond de nouveau.
+  void suivreDisponibilite() {
+    void suivre() {
+      final e = DisponibiliteAssistant.etat.value;
+      if (e == EtatAssistant.muet && !enCours.value && indisponible.value == null) {
+        indisponible.value = serveurMuet;
+      } else if (e != EtatAssistant.muet && identical(indisponible.value, serveurMuet)) {
+        indisponible.value = null;
+      }
+    }
+
+    _suiviEtat = suivre;
+    DisponibiliteAssistant.etat.addListener(suivre);
+    suivre();
   }
 
   /// Résumé envoyé avec chaque question. En cas d'échec, la question part sans : mieux vaut une réponse
@@ -279,6 +354,7 @@ class ViewmodelAssistant {
   }
 
   void dispose() {
+    if (_suiviEtat != null) DisponibiliteAssistant.etat.removeListener(_suiviEtat!);
     _requete++;
     _silence?.cancel();
     _finPause?.cancel();
