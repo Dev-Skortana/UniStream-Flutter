@@ -178,15 +178,22 @@ class ApiUnistream {
     }
   }
 
-  /// Champ `assistant` de /v1/sante : la route /v1/assistant a-t-elle un modèle ? null si le serveur ne
-  /// répond pas (on ne sait pas, ce qui n'est pas « non »).
-  Future<bool?> assistantDisponible({Duration delai = _delai}) async {
+  /// Corps de /v1/sante (capacités : `assistant`, `recherches`…), ou null si le serveur ne répond pas
+  /// (on ne sait pas, ce qui n'est pas « non »). Un seul appel pour toutes les capacités.
+  Future<Map<String, dynamic>?> santeDetaillee({Duration delai = _delai}) async {
     try {
       final r = await _envoyer('GET', '/v1/sante', null, delai);
-      return r is Map && r['assistant'] == true;
+      return r is Map ? r.cast<String, dynamic>() : <String, dynamic>{};
     } on ApiUnistreamException {
       return null;
     }
+  }
+
+  /// Champ `assistant` de /v1/sante : la route /v1/assistant a-t-elle un modèle ? null si le serveur ne
+  /// répond pas.
+  Future<bool?> assistantDisponible({Duration delai = _delai}) async {
+    final r = await santeDetaillee(delai: delai);
+    return r == null ? null : r['assistant'] == true;
   }
 
   // ── Le reste est inchangé ──────────────────────────────────────────────

@@ -13,6 +13,7 @@ import 'package:unistream/Services/Features/Assistant/Presentation_Assistant.dar
 import 'package:unistream/Services/Features/Assistant/Requete_Assistant.dart';
 import 'package:unistream/Services/Features/Assistant/Source_Assistant.dart';
 import 'package:unistream/Services/Features/Bibliotheque/Filtre_Bibliotheque.dart';
+import 'package:unistream/Services/Features/Recherche/Source_Recherche.dart';
 import 'package:unistream/Services/Features/Bibliotheque/Lecture_Bibliotheque.dart';
 import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
 
@@ -74,7 +75,9 @@ class DisponibiliteAssistant {
       _poser(EtatAssistant.non);
       return;
     }
-    final r = await (api ?? ApiUnistream()).assistantDisponible();
+    final sante = await (api ?? ApiUnistream()).santeDetaillee();
+    DisponibiliteRecherche.depuisSante(sante); // même réponse, autre capacité (recherche sur les sites)
+    final bool? r = sante == null ? null : sante['assistant'] == true;
     debugPrint('[Assistant] /v1/sante : assistant = ${r ?? 'serveur muet'}');
     if (r != null) {
       arreterRelances();
