@@ -223,7 +223,7 @@ void main() {
     });
 
     test('site injoignable : « Réessayer » proposé, grisé 30 s, puis la même saisie repart', () async {
-      await vm.chercher('q');
+      await vm.chercher('kimi wa kanata');
       for (final ev in FauxFluxRecherche.scenario('q #injoignable')) {
         source.flux!.add(ev);
       }
@@ -234,11 +234,11 @@ void main() {
       horloge = horloge.add(const Duration(seconds: 31));
       expect(vm.peutReessayer, isTrue);
       expect(await vm.reessayer(), isTrue);
-      expect(source.saisies, ['q', 'q']);
+      expect(source.saisies, ['kimi wa kanata', 'kimi wa kanata']);
     });
 
     test('flux fermé sans « fin » : terminée (coupure), sites en cours injoignables', () async {
-      await vm.chercher('q');
+      await vm.chercher('kimi wa kanata');
       for (final ev in FauxFluxRecherche.scenario('q #coupe')) {
         source.flux!.add(ev);
       }
@@ -250,11 +250,11 @@ void main() {
 
     test('429 : pas de liste, message avec le délai du serveur ; la même saisie ne relance pas', () async {
       source.refus = ApiUnistreamException('limite', statut: 429, reessayerDans: const Duration(minutes: 12));
-      await vm.chercher('q');
+      await vm.chercher('kimi wa kanata');
       expect(vm.etat.value, isNull);
       expect(vm.refus.value, contains('12 min'));
-      await vm.chercher('q');
-      expect(source.saisies, ['q']);
+      await vm.chercher('kimi wa kanata');
+      expect(source.saisies, ['kimi wa kanata']);
     });
 
     test('saisie trop courte : pas d\'appel au serveur', () async {
@@ -265,7 +265,7 @@ void main() {
 
     test('silence de 15 s : abandon, sites en cours injoignables', () async {
       final vmCourt = ViewmodelRechercheSites(source: source, silenceMax: const Duration(milliseconds: 20));
-      await vmCourt.chercher('q');
+      await vmCourt.chercher('kimi wa kanata');
       source.flux!.add(const EvenementSse('site', {'id_site': 'A', 'nom': 'A', 'statut': 'en_cours'}));
       await Future<void>.delayed(const Duration(milliseconds: 60));
       expect(vmCourt.etat.value!.raisonFin, 'silence');
