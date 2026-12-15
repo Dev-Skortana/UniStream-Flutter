@@ -53,7 +53,7 @@ class ResolveurServeur {
     return null;
   }
 
-  Future<bool> _repond(String base) async {
+  Future<bool> _repond(String base, {bool secondEssai = false}) async {
     // Mesure du 15/12 : le premier appel d'une session dépassait 2 s alors que le serveur répond en
     // moins de 100 ms. Hypothèse : fil principal bloqué au démarrage (la réponse arrive mais n'est pas
     // lue). On note le plus long écart entre deux tops de 100 ms : s'il approche 2 s, c'est l'appli.
@@ -76,6 +76,14 @@ class ResolveurServeur {
       if (chrono.elapsedMilliseconds > 500) debugPrint("[Serveur] $base : réponse lente (${mesure()})");
       return ok;
     } on TimeoutException {
+      final t = chrono.elapsedMilliseconds;
+      final blocage = t - dernier > pireBlocage ? t - dernier : pireBlocage;
+      // Fil principal bloqué une bonne partie du délai (démarrage) : la réponse est peut-être déjà
+      // arrivée sans avoir été lue. Le délai n'a pas mesuré le serveur : un second essai, une seule fois.
+      if (!secondEssai && blocage > delaiTest.inMilliseconds ~/ 4) {
+        debugPrint("[Serveur] $base : délai dépassé pendant un blocage de l'appli (${mesure()}), nouvel essai");
+        return _repond(base, secondEssai: true);
+      }
       debugPrint("[Serveur] $base : pas de réponse en ${delaiTest.inSeconds} s (${mesure()})");
       return false;
     } catch (e) {
