@@ -6,8 +6,8 @@ import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
 
 /// Source jouée sur l'appareil, sans serveur : rejoue des scénarios qui suivent EXACTEMENT le contrat
 /// `POST /v1/recherches` (§ 6 : évènements, champs, ordre garanti). Pour construire et tester l'écran
-/// avant la mise en service de la route. Dès qu'elle existe : enregistrer une vraie réponse SSE et la
-/// rejouer dans un test, pour voir si ce faux flux a divergé.
+/// avant la mise en service de la route. Les vraies réponses enregistrées le 16/12 sont rejouées dans
+/// `recherches_reelles_test.dart` ; ce faux flux garde les cas qu'elles ne montrent pas (injoignable, 429…).
 ///
 /// Par défaut, Anime-sama trouve deux fiches, VoirDrama rien, JustStream une fiche. Mots-clés dans la
 /// saisie pour les cas difficiles : `#rien` · `#injoignable` (JustStream ne répond pas) · `#limite` (429) ·
@@ -18,10 +18,10 @@ class FauxFluxRecherche implements SourceRecherche {
   final Duration pas;
   FauxFluxRecherche({this.pas = const Duration(milliseconds: 600)});
 
-  // Identifiants de sites tels que le serveur les envoie (id_site du registre).
+  // Identifiants de sites tels que le serveur les envoie (relevés dans les vraies réponses du 16/12).
   static const animeSama = ('JPMNDUBXQIVP', 'Anime-sama');
-  static const voirDrama = ('voirdrama', 'VoirDrama');
-  static const justStream = ('TYMMSUDLDLEV', 'JustStream');
+  static const voirDrama = ('ODPSHHKKCOVG', 'VoirDrama');
+  static const justStream = ('KOHJMRARYVNC', 'JustStream');
 
   static String titreDe(String q) {
     final t = q.replaceAll(RegExp(r'#\w+'), '').trim();
