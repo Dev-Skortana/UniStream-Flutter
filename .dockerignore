@@ -2,6 +2,7 @@
 .dart_tool/
 .packages
 build/
+/dist
 ios/
 android/
 macos/
@@ -12,5 +13,9 @@ test/
 .gitignore
 .metadata
 analysis_options.yaml
-docker-compose.yml
-Dockerfile
+
+#Others
+.dockerignore
+Dockerfile_Developpement.Dockerfile
+docker-compose_Developpement.yml
+requetes SQL mémo .txt
