@@ -40,9 +40,9 @@ void main() async {
   // Thème choisi par l'utilisateur, lu avant le premier affichage
   // (sinon l'appli s'ouvrirait en clair puis basculerait).
   final themeController = await ThemeController.charger();
-  // On attend le son au plus 800 ms : s'il n'est pas prêt, l'appli s'ouvre
-  // sans lui plutôt que d'allonger l'écran natif.
-  await prechauffage.timeout(const Duration(milliseconds: 800), onTimeout: () {});
+  // Attente du son bornée : s'il n'est pas prêt à temps, l'appli s'ouvre sans
+  // lui plutôt que d'allonger l'écran natif.
+  await prechauffage.timeout(SonDemarrage.attenteMax, onTimeout: () {});
   runApp(MultiProvider(
     providers: [
       ChangeNotifierProvider<ThemeController>.value(value: themeController),

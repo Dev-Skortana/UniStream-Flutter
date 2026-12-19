@@ -1,6 +1,7 @@
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 
 /// Son joué à l'ouverture de l'appli (« jingle »), et le réglage qui l'active.
 ///
@@ -25,6 +26,14 @@ class SonDemarrage extends ValueNotifier<bool> {
   // Chemin relatif au préfixe « assets/ » d'audioplayers.
   static const String _fichier = 'sons/splash_mystere.mp3';
 
+  /// Attente maximale du son avant d'ouvrir l'appli. Plus longue sur PC : la
+  /// fenêtre n'y apparaît qu'ensuite, et le moteur audio de Windows peut être
+  /// plus lent à démarrer que celui d'un téléphone.
+  static Duration get attenteMax => CapacitesPlateforme.bureau
+      ? const Duration(milliseconds: 2500)
+      : const Duration(milliseconds: 800);
+
+  final Stopwatch _chrono = Stopwatch();
   AudioPlayer? _lecteur;
   bool _pret = false;
 
@@ -74,7 +83,12 @@ class SonDemarrage extends ValueNotifier<bool> {
 
   /// Prépare le lecteur. Sans effet si le son est désactivé.
   Future<void> prechauffer() async {
-    if (!value || _lecteur != null) return;
+    if (!value) {
+      debugPrint('[Son] désactivé dans Outils');
+      return;
+    }
+    if (_lecteur != null) return;
+    _chrono.start();
     // Rangé tout de suite dans _lecteur : en cas d'erreur, liberer() le ferme.
     final lecteur = _lecteur = AudioPlayer(playerId: 'son_demarrage');
     try {
@@ -82,9 +96,11 @@ class SonDemarrage extends ValueNotifier<bool> {
       await lecteur.setReleaseMode(ReleaseMode.stop);
       await lecteur.setSource(AssetSource(_fichier));
       _pret = true;
+      debugPrint('[Son] prêt en ${_chrono.elapsedMilliseconds} ms'
+          '${_ouvertureFaite ? ', trop tard : pas joué' : ''}');
       if (_ouvertureFaite) await liberer(); // prêt trop tard (délai dépassé)
     } catch (e) {
-      debugPrint('Son de démarrage indisponible : $e');
+      debugPrint('[Son] indisponible après ${_chrono.elapsedMilliseconds} ms : $e');
       await liberer();
     }
   }
@@ -93,14 +109,22 @@ class SonDemarrage extends ValueNotifier<bool> {
   Future<void> jouer() async {
     _ouvertureFaite = true;
     final lecteur = _lecteur;
-    if (lecteur == null || !_pret || !value) return;
+    if (lecteur == null || !value) return;
+    if (!_pret) {
+      debugPrint('[Son] pas prêt à l\'ouverture (${_chrono.elapsedMilliseconds} ms)');
+      return;
+    }
     try {
       // onError : si le lecteur est libéré avant la fin, le flux se ferme
       // sans événement ; ce n'est pas une erreur.
-      lecteur.onPlayerComplete.first.then((_) => liberer(), onError: (_) {});
+      lecteur.onPlayerComplete.first.then((_) {
+        debugPrint('[Son] lecture terminée');
+        return liberer();
+      }, onError: (_) {});
       await lecteur.resume();
+      debugPrint('[Son] lecture lancée');
     } catch (e) {
-      debugPrint('Lecture du son de démarrage impossible : $e');
+      debugPrint('[Son] lecture impossible : $e');
       await liberer();
     }
   }
@@ -114,7 +138,7 @@ class SonDemarrage extends ValueNotifier<bool> {
       await lecteur?.dispose();
       if (_ios) await AudioPlayer.global.setAudioContext(_contexteParDefaut);
     } catch (e) {
-      debugPrint('Libération du son de démarrage : $e');
+      debugPrint('[Son] libération : $e');
     }
   }
 
