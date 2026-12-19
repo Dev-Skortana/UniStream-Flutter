@@ -3,30 +3,34 @@ import 'package:path/path.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:window_manager/window_manager.dart';
 import 'package:gathering_urls_videos_from_web/gathering_urls_videos_from_web.dart'
     show WebViewUserAgent;
 import 'package:unistream/Animated_Splash_Screen_Widget.dart';
 import 'package:unistream/Database/Data_Initialize.dart';
 import 'package:unistream/Helpers/Manager_Of_Location_Folder_File_Of_App.dart';
-import 'package:unistream/Helpers/Manager_Permission.dart';
 import 'package:unistream/Services/Databases/Reboot_Database_Manager.dart';
+import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
 import 'package:unistream/Views/MainWrapper.dart';
+import 'package:unistream/Views/Helpers/Retour_Clavier.dart';
 import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Helpers/Theme_Controller.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // PC : plein écran de la fenêtre depuis l'écran de lecture.
+  if (CapacitesPlateforme.fenetre) await windowManager.ensureInitialized();
   // Config passée au lancement (--dart-define-from-file=config.json) : sans
   // elle, l'appli bascule en silence sur la recherche du téléphone.
   debugPrint("[Config] ${ApiUnistreamConfig.resume()}");
   await saveFilesIntoApp();
   // Pré-charge le User-Agent de la WebView (facultatif : launch() le fait aussi).
-  // Lancé sans await pour ne pas retarder l'affichage.
-  WebViewUserAgent.init();
+  // Lancé sans await pour ne pas retarder l'affichage. Seulement là où la
+  // recherche sur l'appareil existe (sur PC, les liens viennent du serveur).
+  if (CapacitesPlateforme.rechercheAppareil) WebViewUserAgent.init();
   // Thème choisi par l'utilisateur, lu avant le premier affichage
   // (sinon l'appli s'ouvrirait en clair puis basculerait).
   final themeController = await ThemeController.charger();
@@ -74,6 +78,10 @@ Future<void> saveFileFromAssetIntoFolderApp(
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
+  /// Navigateur de l'appli : Échap et Retour (clavier, télécommande) y
+  /// remontent d'un écran (RetourClavier).
+  static final GlobalKey<NavigatorState> navigateur = GlobalKey();
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -82,6 +90,9 @@ class MyApp extends StatelessWidget {
       theme: lightMode,
       darkTheme: darkMode,
       themeMode: context.watch<ThemeController>().value,
+      navigatorKey: navigateur,
+      builder: (context, enfant) =>
+          RetourClavier(navigateur: navigateur, child: enfant ?? const SizedBox()),
       home: AnimatedSplashScreenWidget(),
     );
   }

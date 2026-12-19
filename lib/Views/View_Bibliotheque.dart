@@ -4,6 +4,7 @@ import 'package:unistream/Services/Features/Bibliotheque/Filtre_Bibliotheque.dar
 import 'package:unistream/Services/Features/Historique/Suivi_Visionnage.dart';
 import 'package:unistream/ViewModels/ViewModel_Bibliotheque.dart';
 import 'package:unistream/Views/Templates/Affiche_Teintee.dart';
+import 'package:unistream/Views/Templates/Carte_Focus.dart';
 import 'package:unistream/Views/View_Detail.dart';
 
 /// Onglet « Bibliothèque » : toutes les œuvres en grille d'affiches,
@@ -209,9 +210,8 @@ class CarteAffiche extends StatelessWidget {
     return Semantics(
       button: true,
       label: oeuvre.titre,
-      child: InkWell(
+      child: CarteFocus(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

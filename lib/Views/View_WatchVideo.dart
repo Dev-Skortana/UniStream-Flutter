@@ -5,13 +5,17 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:unistream/Services/Features/Chrome_Safari/Chrome_Safari_Custom.dart';
+import 'package:unistream/Services/Features/Lecture/Filtre_Pub.dart';
 import 'package:unistream/Services/Features/Lecture/Lecteurs_Retenus.dart';
 import 'package:unistream/Services/Features/Lecture/Mode_Cinema.dart';
 import 'package:unistream/Services/Features/Lecture/Navigation_Lecture.dart';
+import 'package:unistream/Services/Features/Lecture/Raccourcis_Lecture.dart';
+import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
+import 'package:unistream/Services/Features/Plateforme/Navigateur_Externe.dart';
 import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Templates/Tuile_Source.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:window_manager/window_manager.dart';
 
 class ViewWatchvideo extends StatefulWidget {
   final String UrlSiteVideo;
@@ -83,6 +87,16 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// qui suit est celui de la page d'erreur de la WebView, pas du site.
   bool _echecNavigation = false;
 
+  /// Dernière navigation de la page principale annulée par
+  /// [_filtrerNavigation] (redirection pub). Sur Windows, l'annulation est
+  /// suivie d'une erreur « connection was stopped » qui n'en est pas une.
+  DateTime? _derniereAnnulation;
+
+  /// Linux : dernière page du site chargée, où revenir après une redirection
+  /// pub (le filtre de navigation ne peut pas l'empêcher, voir
+  /// CapacitesPlateforme.cadreNavigationFiable).
+  WebUri? _dernierePageSite;
+
   /// Domaines de secours pas encore essayés.
   late final List<String> _secoursRestants = [...widget.liensSecours];
 
@@ -127,6 +141,19 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// paysage, et Retour en sort au lieu de quitter l'écran.
   bool _pleinEcran = false;
 
+  /// PC : la fenêtre de l'appli est en plein écran. Partagé entre les écrans
+  /// de lecture : ‹ › et « Autre source » remplacent l'écran sans quitter le
+  /// plein écran.
+  static bool _fenetrePleinEcran = false;
+
+  /// Le plein écran de la fenêtre vient du bouton plein écran du lecteur
+  /// (et non de F11) : il s'arrête avec lui.
+  bool _fenetreParLecteur = false;
+
+  /// Écrans de lecture ouverts : la fenêtre ne quitte le plein écran que
+  /// quand le dernier se ferme.
+  static int _ecransOuverts = 0;
+
   /// Recherche de l'épisode voisin (‹ ›) ou ouverture d'une autre source.
   bool _enchainement = false;
   String _texteAttente = "";
@@ -163,32 +190,42 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// Filet de sécurité : si le script ne répond jamais (page bloquée, script
   /// refusé), on n'attend pas indéfiniment derrière un écran noir.
   Timer? _minuteurCinema;
-  static const Duration _delaiCinema = Duration(seconds: 8);
+  /// Attente du script avant d'afficher la page complète. Plus longue sur PC,
+  /// où le lecteur apparaissait souvent après 10 à 15 s (mesuré avant le
+  /// filtre de pub : à réduire si les traces [Cinéma] le permettent).
+  static final Duration _delaiCinema =
+      Duration(seconds: CapacitesPlateforme.bureau ? 20 : 8);
 
   /// La WebView garde son état quand la mise en page change (lecteur 16:9 en
   /// mode cinéma, page entière sinon) : pas de rechargement.
   final GlobalKey _cleWebView = GlobalKey();
 
-  /// Régies publicitaires bloquées (mêmes motifs que Browser_Automation.dart).
-  static final List<ContentBlocker> _bloqueursPub = [
-    r".*\.cfd/.*",
-    r".*\.qpon/.*",
-    r".*\.cyou/.*",
-    r".*acscdn\.com/.*",
-    r".*doubleclick\.net/.*",
-    r".*googlesyndication\.com/.*",
-    r".*chagnougroalry\.net/.*",
-  ]
-      .map((motif) => ContentBlocker(
-          trigger: ContentBlockerTrigger(urlFilter: motif),
-          action: ContentBlockerAction(type: ContentBlockerActionType.BLOCK)))
-      .toList();
+  /// Régies publicitaires : liste et blocage par requête (Android, Windows).
+  final FiltrePub _filtrePub = FiltrePub();
+
+  /// Règles natives, compilées par WebKit (Linux, iOS, macOS).
+  static final List<ContentBlocker>? _reglesPub =
+      CapacitesPlateforme.filtrePub == ModeFiltrePub.natif
+          ? FiltrePub.reglesNatives()
+          : null;
+
+  static final bool _parRequete =
+      CapacitesPlateforme.filtrePub == ModeFiltrePub.parRequete;
 
   @override
   void initState() {
     super.initState();
+    _ecransOuverts++;
+    if (CapacitesPlateforme.bureau) HardwareKeyboard.instance.addHandler(_clavier);
     _definirSite(widget.UrlSiteVideo);
     _nomDuSite = _nom(nameSite);
+    // Dit si le serveur a fourni des sélecteurs : une trace [Cinéma] restée
+    // sur « heuristique » s'explique alors (champ absent, ou sélecteur périmé).
+    final sel = widget.selecteurs;
+    debugPrint(sel.vide
+        ? "[Cinéma] $_nomDuSite : aucun sélecteur du serveur"
+        : "[Cinéma] $_nomDuSite : sélecteurs du serveur iframe=${sel.lecteur ?? '-'} "
+            "boutons=${sel.boutons ?? '-'} emplacement=${sel.emplacement ?? '-'}");
     LecteursRetenus.lire(_siteMemoire).then((r) {
       _retenu = r;
       _appliquerRetenu();
@@ -206,6 +243,14 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// La page principale n'a pas pu charger. Erreur réseau avant tout
   /// chargement et un domaine de secours reste : on l'essaie en silence.
   void _echecPagePrincipale(WebResourceError error) {
+    final DateTime? annulation = _derniereAnnulation;
+    if (annulation != null &&
+        DateTime.now().difference(annulation) < const Duration(seconds: 3)) {
+      // conséquence de notre propre blocage : la page en cours reste affichée
+      _derniereAnnulation = null;
+      debugPrint("[Lecture] arrêt après une redirection bloquée : ignoré (${error.description})");
+      return;
+    }
     _echecNavigation = true;
     if (!mounted) return;
     final String detail = error.description;
@@ -270,7 +315,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     final Uri? actuelle = await _webViewController?.getUrl();
     final String lien = actuelle?.toString() ?? widget.UrlSiteVideo;
     try {
-      await ChromeSafariCustom().open(url: WebUri(lien));
+      await NavigateurExterne.ouvrir(lien);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -283,9 +328,19 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     // Le widget InAppWebView détruit LUI-MÊME son contrôleur : l'appeler ici
     // une deuxième fois provoquait « used after being disposed ».
     _webViewController = null;
+    if (_parRequete) debugPrint("[Pub] ${_filtrePub.bloquees} requête(s) bloquée(s) sur $nameSite");
     _minuteurErreurHttp?.cancel();
     _minuteurCinema?.cancel();
     _minuteurCommandes?.cancel();
+    _ecransOuverts--;
+    if (CapacitesPlateforme.bureau) {
+      HardwareKeyboard.instance.removeHandler(_clavier);
+      // Remplacé par l'écran de l'épisode voisin : le nouvel écran est déjà
+      // ouvert et garde le plein écran. Sinon, la fenêtre en sort.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_ecransOuverts == 0 && _fenetrePleinEcran) _pleinEcranFenetre(false);
+      });
+    }
     // L'appli retrouve ses barres système et toutes ses orientations.
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
         overlays: SystemUiOverlay.values);
@@ -317,11 +372,62 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     _pleinEcran = true;
     SystemChrome.setPreferredOrientations(
         const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    // PC : le plein écran du lecteur ne remplit que la WebView ; la fenêtre
+    // passe aussi en plein écran pour que la vidéo occupe l'écran.
+    if (CapacitesPlateforme.fenetre && !_fenetrePleinEcran) {
+      _fenetreParLecteur = true;
+      _pleinEcranFenetre(true);
+    }
   }
 
   void _sortirPleinEcran() {
     _pleinEcran = false;
     SystemChrome.setPreferredOrientations(const []);
+    if (_fenetreParLecteur) {
+      _fenetreParLecteur = false;
+      _pleinEcranFenetre(false);
+    }
+  }
+
+  /// PC : met la fenêtre en plein écran ([plein] true), l'en sort (false),
+  /// ou bascule (null).
+  Future<void> _pleinEcranFenetre([bool? plein]) async {
+    if (!CapacitesPlateforme.fenetre) return;
+    final bool cible = plein ?? !_fenetrePleinEcran;
+    if (cible != _fenetrePleinEcran) {
+      try {
+        await windowManager.setFullScreen(cible);
+      } catch (e) {
+        debugPrint("[Lecture] plein écran de la fenêtre impossible : $e");
+        return;
+      }
+    }
+    _fenetrePleinEcran = cible;
+    if (!cible) _fenetreParLecteur = false;
+    if (mounted) setState(() {});
+  }
+
+  /// PC : raccourcis clavier ([RaccourcisLecture]). Seulement quand cet écran
+  /// est au premier plan (pas sous la liste des sources).
+  bool _clavier(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted) return false;
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return false;
+    final HardwareKeyboard k = HardwareKeyboard.instance;
+    final ActionLecture? action = RaccourcisLecture.action(event.logicalKey,
+        maj: k.isShiftPressed, alt: k.isAltPressed, ctrl: k.isControlPressed);
+    switch (action) {
+      case null:
+        return false;
+      case ActionLecture.retour:
+        _gererRetour();
+      case ActionLecture.pleinEcran:
+        _pleinEcranFenetre();
+      case ActionLecture.precedent:
+        if (widget.aPrecedent && widget.enchainer != null) _enchainer(-1);
+      case ActionLecture.suivant:
+        if (widget.aSuivant && widget.enchainer != null) _enchainer(1);
+    }
+    return true;
   }
 
   // ---------------------------------------------------------------- cinéma
@@ -361,6 +467,12 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   void _recevoirCinema(Object? message) {
     final EtatCinema e = EtatCinema.depuisMessage(message);
     debugPrint("[Cinéma] ${widget.enTete?.site ?? nameSite} : ${e.resume}");
+    // Avant l'appui sur ▶, l'emplacement du serveur est attendu : pas d'alerte.
+    final attendu = e.chemin == 'emplacement' && widget.selecteurs.emplacement != null;
+    if (widget.selecteurs.lecteur != null && e.trouve && e.chemin != 'serveur' && !attendu) {
+      debugPrint("[Cinéma] ${widget.enTete?.site ?? nameSite} : sélecteur du serveur "
+          "sans effet sur cette page (${widget.selecteurs.lecteur})");
+    }
     _minuteurCinema?.cancel();
     if (!mounted || !_cinema) return;
     setState(() {
@@ -514,8 +626,8 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                           },
                           onNavigateur: () {
                             Navigator.of(feuille).pop();
-                            ChromeSafariCustom()
-                                .open(url: WebUri(widget.sources[i].lien));
+                            NavigateurExterne.ouvrir(widget.sources[i].lien).catchError(
+                                (Object e) => debugPrint("[Lecture] navigateur : $e"));
                           },
                         ),
                     ],
@@ -584,6 +696,26 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
         _nom(host) == _nomDuSite;
   }
 
+  /// Linux seulement : la page principale part vers un autre site.
+  bool _redirectionHorsSite(Uri? url) {
+    if (CapacitesPlateforme.cadreNavigationFiable || url == null) return false;
+    if (url.scheme != "http" && url.scheme != "https") return false;
+    return !_estSurLeSite(url);
+  }
+
+  Future<void> _revenirSurLeSite(
+      InAppWebViewController controller, Uri? url) async {
+    debugPrint("[Lecture] redirection pub annulée (Linux) : ${url?.host}");
+    _signaler("Le site a voulu aller sur ${url?.host} : bloqué.");
+    try {
+      await controller.stopLoading();
+      final WebUri retour = _dernierePageSite ?? WebUri(widget.UrlSiteVideo);
+      await controller.loadUrl(urlRequest: URLRequest(url: retour));
+    } catch (e) {
+      debugPrint("[Lecture] retour sur le site impossible : $e");
+    }
+  }
+
   /// Bloque les redirections publicitaires de la page principale
   /// (ex. anime-sama → luugy.com → hype-cult.com dans ton log).
   Future<NavigationActionPolicy> _filtrerNavigation(
@@ -591,10 +723,28 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     final Uri? url = action.request.url;
     final String scheme = url?.scheme ?? "";
 
+    // about:blank, data:, blob: : contenu de la page elle-même (iframe vide
+    // avant le lecteur, vidéo en mémoire), jamais une pub. Sur Linux, ces
+    // navigations passent par ce filtre ; les bloquer cassait les lecteurs.
+    if (scheme == "about" || scheme == "data" || scheme == "blob") {
+      return NavigationActionPolicy.ALLOW;
+    }
     // intent://, market://, tel:… : ouvrir une autre appli = toujours une pub
     if (scheme != "http" && scheme != "https") {
       debugPrint("[Lecture] bloqué (schéma $scheme) : $url");
+      if (action.isForMainFrame) _derniereAnnulation = DateTime.now();
       return NavigationActionPolicy.CANCEL;
+    }
+    // Linux : la WebView annonce aussi les iframes des lecteurs (uqload,
+    // voe, Cloudflare…) comme page principale. Impossible de les distinguer
+    // des redirections : seules les régies connues sont bloquées.
+    if (!CapacitesPlateforme.cadreNavigationFiable) {
+      final String adresse = url?.toString() ?? "";
+      if (FiltrePub.estPub(adresse)) {
+        debugPrint("[Lecture] pub bloquée : ${url?.host}");
+        return NavigationActionPolicy.CANCEL;
+      }
+      return NavigationActionPolicy.ALLOW;
     }
     // Iframes (lecteurs vidéo hébergés ailleurs) : autorisées
     if (!action.isForMainFrame) return NavigationActionPolicy.ALLOW;
@@ -607,6 +757,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     if (!_pageChargee) {
       _signaler("Le site a voulu aller sur ${url?.host} : bloqué.");
     }
+    _derniereAnnulation = DateTime.now();
     return NavigationActionPolicy.CANCEL;
   }
 
@@ -624,6 +775,11 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
       }
       return;
     }
+    if (_fenetrePleinEcran) {
+      // PC : Retour (Échap) sort d'abord du plein écran de la fenêtre.
+      await _pleinEcranFenetre(false);
+      return;
+    }
     if (controller != null && await controller.canGoBack()) {
       await controller.goBack();
       return;
@@ -635,6 +791,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     if (_episodeSelectionne || widget.RequestEpisode.isEmpty) return;
     final InAppWebViewController? controller = _webViewController;
     if (!mounted || controller == null) return;
+    // Un seul essai à la fois (onLoadStop arrive parfois deux fois).
     _episodeSelectionne = true;
 
     final String script;
@@ -647,7 +804,9 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
         (function() {
           var select = document.evaluate(${jsonEncode(xpathSelect)}, document, null,
               XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
-          if (!select) return false;
+          // Anime-sama remplit la liste en JavaScript après le chargement :
+          // tant que l'option voulue n'existe pas, on réessaie plus tard.
+          if (!select || select.options.length <= $index) return false;
           select.selectedIndex = $index;
           select.dispatchEvent(new Event('change', { bubbles: true }));
           return true;
@@ -665,15 +824,32 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
       """;
     }
 
-    try {
-      final dynamic ok = await controller.evaluateJavascript(source: script);
-      if (ok != true) {
-        debugPrint("[Lecture] épisode introuvable dans la page "
-            "(${widget.RequestEpisode})");
+    // La liste ou le bouton de l'épisode peut apparaître après la fin du
+    // chargement : nouvel essai toutes les 500 ms, pendant 10 s au plus.
+    final Stopwatch chrono = Stopwatch()..start();
+    while (true) {
+      try {
+        final dynamic ok = await controller.evaluateJavascript(source: script);
+        if (ok == true) {
+          if (chrono.elapsed >= const Duration(milliseconds: 500)) {
+            debugPrint("[Lecture] épisode sélectionné après "
+                "${(chrono.elapsedMilliseconds / 1000).toStringAsFixed(1)} s");
+          }
+          return;
+        }
+      } catch (e) {
+        // L'écran a pu être quitté pendant l'exécution du script.
+        debugPrint("[Lecture] sélection de l'épisode impossible : $e");
+        return;
       }
-    } catch (e) {
-      // L'écran a pu être quitté pendant l'exécution du script.
-      debugPrint("[Lecture] sélection de l'épisode impossible : $e");
+      if (!mounted || _webViewController != controller) return;
+      if (chrono.elapsed >= const Duration(seconds: 10)) {
+        debugPrint("[Lecture] épisode introuvable dans la page après 10 s "
+            "(${widget.RequestEpisode}) : l'épisode affiché peut être un autre");
+        _episodeSelectionne = false; // un rechargement de la page pourra réessayer
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
     }
   }
 
@@ -689,7 +865,10 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                 supportMultipleWindows: false,
                 useShouldOverrideUrlLoading: true,
                 mediaPlaybackRequiresUserGesture: false,
-                contentBlockers: _bloqueursPub,
+                // Pubs : règles natives (Linux, iOS, macOS) ou filtre par
+                // requête (Android, Windows), jamais les deux.
+                contentBlockers: _reglesPub,
+                useShouldInterceptRequest: _parRequete,
                 // le bouton plein écran des lecteurs (dans leurs iframes)
                 iframeAllowFullscreen: true,
               ),
@@ -709,6 +888,9 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                     });
               },
               shouldOverrideUrlLoading: _filtrerNavigation,
+              shouldInterceptRequest: _parRequete
+                  ? (controller, requete) => _filtrePub.intercepter(requete)
+                  : null,
               onReceivedError: (controller, request, error) {
                 if (request.isForMainFrame ?? true) _echecPagePrincipale(error);
               },
@@ -719,6 +901,13 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                 }
               },
               onLoadStart: (controller, url) {
+                // Linux : onLoadStart ne concerne que la page principale. Une
+                // adresse hors du site à ce stade est une redirection pub :
+                // on l'arrête et on revient sur la page du site.
+                if (_redirectionHorsSite(url)) {
+                  _revenirSurLeSite(controller, url);
+                  return;
+                }
                 _echecNavigation = false;
                 _nouvelleNavigation();
                 // nouvelle page : le script cherche à nouveau son lecteur
@@ -728,6 +917,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                 // page d'erreur de la WebView : rien de chargé, rien à sélectionner
                 if (_echecNavigation) return;
                 debugPrint("[Lecture] page chargée : $url");
+                if (_estSurLeSite(url)) _dernierePageSite = url;
                 _pageChargee = true;
                 if (_cinema && _etatCinema == null) _attendreCinema();
                 await Future.delayed(const Duration(milliseconds: 100));
@@ -957,6 +1147,12 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                 onPressed: widget.aSuivant && !_enchainement ? () => _enchainer(1) : null,
               ),
             ],
+            if (CapacitesPlateforme.fenetre)
+              IconButton(
+                tooltip: "Quitter le plein écran (Échap)",
+                icon: const Icon(Icons.fullscreen_exit_rounded),
+                onPressed: () => _pleinEcranFenetre(false),
+              ),
           ]),
         ),
         Container(
@@ -1027,8 +1223,12 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
 
   @override
   Widget build(BuildContext context) {
-    final bool paysage =
-        MediaQuery.orientationOf(context) == Orientation.landscape;
+    // Mise en page immersive (lecteur seul, commandes en surimpression) :
+    // en paysage sur téléphone et tablette ; sur PC, quand la fenêtre est en
+    // plein écran (une fenêtre est presque toujours plus large que haute).
+    final bool paysage = CapacitesPlateforme.bureau
+        ? _fenetrePleinEcran
+        : MediaQuery.orientationOf(context) == Orientation.landscape;
     _suivreOrientation(paysage);
     final bool fleches = widget.enchainer != null && widget.enTete?.episode != null;
 
@@ -1074,6 +1274,12 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                       icon: const Icon(Icons.open_in_browser),
                       onPressed: _ouvrirDansLeNavigateur,
                     ),
+                    if (CapacitesPlateforme.fenetre)
+                      IconButton(
+                        tooltip: "Plein écran (F11)",
+                        icon: const Icon(Icons.fullscreen_rounded),
+                        onPressed: () => _pleinEcranFenetre(true),
+                      ),
                   ],
                 ),
           floatingActionButton: !_cinema && !paysage
@@ -1122,37 +1328,56 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
               ),
             Expanded(
               child: LayoutBuilder(builder: (context, contraintes) {
-                final bool panneau = _cinema && !paysage;
+                // PC, fenêtre large : le panneau du mode cinéma à droite du
+                // lecteur plutôt que dessous (il n'y aurait plus de place).
+                final bool aCote = CapacitesPlateforme.bureau &&
+                    _cinema &&
+                    !paysage &&
+                    contraintes.maxWidth >= 900;
+                final bool panneau = _cinema && !paysage && !aCote;
                 // Mode cinéma en portrait : le lecteur en 16:9, le panneau dessous.
                 final double hauteur = panneau
                     ? math.min(contraintes.maxWidth * 9 / 16, contraintes.maxHeight)
                     : contraintes.maxHeight;
-                return Column(children: [
-                  SizedBox(
-                    width: double.infinity,
-                    height: hauteur,
-                    // Listener : voit les touchers sans les prendre au lecteur
-                    child: Listener(
-                      behavior: HitTestBehavior.translucent,
-                      onPointerDown: (_) => _montrerCommandes(),
-                      child: Stack(children: [
-                        Positioned.fill(child: _webView()),
-                        if (_cinema && _etatCinema == null)
-                          Positioned.fill(child: _attenteLecteur(tt)),
-                        if (paysage && _cinema && _etatCinema?.trouve == true)
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              ignoring: !_commandes,
-                              child: AnimatedOpacity(
-                                opacity: _commandes ? 1 : 0,
-                                duration: const Duration(milliseconds: 200),
-                                child: _commandesPaysage(cs, tt),
-                              ),
+                final Widget lecteur = SizedBox(
+                  width: double.infinity,
+                  height: hauteur,
+                  // Listener : voit les touchers (et le survol de la souris)
+                  // sans les prendre au lecteur
+                  child: Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerDown: (_) => _montrerCommandes(),
+                    onPointerHover: (_) => _montrerCommandes(),
+                    child: Stack(children: [
+                      Positioned.fill(child: _webView()),
+                      if (_cinema && _etatCinema == null)
+                        Positioned.fill(child: _attenteLecteur(tt)),
+                      // Sur PC, toujours une barre en surimpression : c'est
+                      // elle qui permet de sortir du plein écran à la souris.
+                      if (paysage &&
+                          (CapacitesPlateforme.bureau ||
+                              (_cinema && _etatCinema?.trouve == true)))
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            ignoring: !_commandes,
+                            child: AnimatedOpacity(
+                              opacity: _commandes ? 1 : 0,
+                              duration: const Duration(milliseconds: 200),
+                              child: _commandesPaysage(cs, tt),
                             ),
                           ),
-                      ]),
-                    ),
+                        ),
+                    ]),
                   ),
+                );
+                if (aCote) {
+                  return Row(children: [
+                    Expanded(child: lecteur),
+                    SizedBox(width: 340, child: _panneau(cs, tt)),
+                  ]);
+                }
+                return Column(children: [
+                  lecteur,
                   if (panneau) Expanded(child: _panneau(cs, tt)),
                 ]);
               }),

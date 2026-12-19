@@ -2,11 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart' show WebUri;
 import 'package:unistream/Services/Features/Bibliotheque/Filtre_Bibliotheque.dart';
-import 'package:unistream/Services/Features/Chrome_Safari/Chrome_Safari_Custom.dart';
 import 'package:unistream/Services/Features/Detail/Infos_Detail.dart';
 import 'package:unistream/Services/Features/Lecture/Navigation_Lecture.dart';
+import 'package:unistream/Services/Features/Plateforme/Navigateur_Externe.dart';
 import 'package:unistream/ViewModels/ViewModel_Lecture.dart';
 import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Templates/Affiche_Teintee.dart';
@@ -175,7 +174,7 @@ class FeuilleLectureState extends State<FeuilleLecture> {
 
   Future<void> _ouvrirNavigateur(SourceLecture source) async {
     try {
-      await ChromeSafariCustom().open(url: WebUri(source.lien));
+      await NavigateurExterne.ouvrir(source.lien);
     } catch (_) {
       if (mounted) _afficher("Impossible d'ouvrir le navigateur");
     }

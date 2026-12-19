@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -120,8 +121,13 @@ class ApiUnistream {
   Future<bool> sante({Duration delai = _delai}) async {
     try {
       final r = await _envoyer('GET', '/v1/sante', null, delai);
-      return r is Map && r['status'] == 'ok';
-    } on ApiUnistreamException {
+      final ok = r is Map && r['status'] == 'ok';
+      if (!ok) debugPrint("[Serveur] santé : réponse inattendue ($r)");
+      return ok;
+    } on ApiUnistreamException catch (e) {
+      // Sans cette trace, l'appli basculait en silence sur la recherche du
+      // téléphone (lente, sites périmés) sans dire pourquoi.
+      debugPrint("[Serveur] santé : $e");
       return false;
     }
   }

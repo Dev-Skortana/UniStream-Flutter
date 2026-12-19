@@ -46,6 +46,15 @@ void main() {
       expect(SelecteursLecture.depuisJson(null).lecteur, isNull);
     });
 
+    test('emplacement facultatif (bloc du bouton ▶ avant le lecteur)', () {
+      final s = SelecteursLecture.depuisJson(
+          {'iframe': '#c iframe', 'emplacement': ' #episode-player-container '});
+      expect(s.emplacement, '#episode-player-container');
+      expect(s.vide, isFalse);
+      expect(s.versJson()['emplacement'], '#episode-player-container');
+      expect(SelecteursLecture.depuisJson({'iframe': ''}).vide, isTrue);
+    });
+
     test('portés par la source, et gardés quand deux domaines fusionnent', () {
       Map<String, dynamic> src(String page) => {
             'site': 'JustStream',
@@ -69,6 +78,14 @@ void main() {
     expect(js, contains("callHandler('cinema'"));
   });
 
+  test('un <video> nu reçoit les commandes du navigateur en mode cinéma, rendues en page complète', () {
+    final js = ScriptsCinema.fin(const SelecteursLecture());
+    // posées partout où un lecteur est retenu…
+    expect(RegExp(r"setAttribute\('data-us-lecteur', '1'\);\s*rendreCommandes\(lecteur\)").allMatches(js).length, 2);
+    // …et retirées en page complète (le site y a ses propres commandes)
+    expect(js, contains("html.classList.remove('us-cinema', 'us-attente');\n      retirerCommandes();"));
+  });
+
   group('lecteur retenu par site', () {
     LecteurSite l(int i, String nom, {bool actif = false}) =>
         LecteurSite(index: i, libelle: nom, actif: actif);
@@ -76,6 +93,10 @@ void main() {
     test('clé sans casse ni ponctuation', () {
       expect(cleLecteur('LECTEUR  Moon'), cleLecteur('lecteur moon'));
       expect(cleLecteur('Lecteur 2 · Sendvid (HS)'), 'lecteur2sendvidhs');
+      // JustStream : la date d'ajout change d'un épisode à l'autre
+      expect(cleLecteur('Lien 1 : voe Add: 26-11-2026 11:34 HDTV'),
+          cleLecteur('Lien 1 : voe Add: 06-12-2026 00:20 HDTV'));
+      expect(cleLecteur('Lien 1 : voe Add: 26-11-2026 11:34 HDTV'), 'lien1voehdtv');
     });
 
     test('le retenu est choisi s\'il est dans la page et pas déjà actif', () {

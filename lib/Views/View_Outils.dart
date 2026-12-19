@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 import 'package:unistream/Services/Features/Reinitialisation/Reinitialisation_Bibliotheque.dart';
 import 'package:unistream/Views/Helpers/Theme_Controller.dart';
 import 'package:unistream/Views/Templates/Bouton_Theme.dart';
@@ -89,18 +90,21 @@ class ViewOutils extends StatelessWidget {
                 modifieBibliotheque: true),
           ),
         ]),
-        const _Titre("Collecte sur l'appareil (ancien système)"),
-        _Groupe(children: [
-          ListTile(
-            leading: const Icon(Icons.travel_explore),
-            title: const Text('Enregistrements'),
-            subtitle: const Text('Collecter un site, une catégorie, n pages'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _ouvrir(
-                context, _ecranAvecBarre('Enregistrements', ViewEnregistrement()),
-                modifieBibliotheque: true),
-          ),
-        ]),
+        // WebView invisibles : téléphone et tablette seulement.
+        if (CapacitesPlateforme.rechercheAppareil) ...[
+          const _Titre("Collecte sur l'appareil (ancien système)"),
+          _Groupe(children: [
+            ListTile(
+              leading: const Icon(Icons.travel_explore),
+              title: const Text('Enregistrements'),
+              subtitle: const Text('Collecter un site, une catégorie, n pages'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _ouvrir(
+                  context, _ecranAvecBarre('Enregistrements', ViewEnregistrement()),
+                  modifieBibliotheque: true),
+            ),
+          ]),
+        ],
         const _Titre('Affichage'),
         _Groupe(children: [
           Padding(

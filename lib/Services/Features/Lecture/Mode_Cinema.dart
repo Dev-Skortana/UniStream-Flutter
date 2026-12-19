@@ -16,11 +16,17 @@ class SelecteursLecture {
   /// Les boutons qui changent de lecteur (« .server-list li »).
   final String? boutons;
 
-  const SelecteursLecture({this.lecteur, this.boutons});
+  /// Le bloc à montrer tant que le lecteur n'existe pas encore, bouton ▶
+  /// du site compris (« #player-container ») : sur certains sites, l'iframe
+  /// n'est créée qu'après un appui sur ce bouton.
+  final String? emplacement;
+
+  const SelecteursLecture({this.lecteur, this.boutons, this.emplacement});
 
   static const aucun = SelecteursLecture();
 
-  /// Champ `lecture` d'une source du serveur : `{"iframe": "…", "boutons": "…"}`.
+  /// Champ `lecture` d'une source du serveur :
+  /// `{"iframe": "…", "boutons": "…", "emplacement": "…"}`, chaque clé facultative.
   factory SelecteursLecture.depuisJson(Object? j) {
     if (j is! Map) return aucun;
     String? texte(Object? v) {
@@ -28,10 +34,16 @@ class SelecteursLecture {
       return t.isEmpty ? null : t;
     }
 
-    return SelecteursLecture(lecteur: texte(j['iframe']), boutons: texte(j['boutons']));
+    return SelecteursLecture(
+        lecteur: texte(j['iframe']),
+        boutons: texte(j['boutons']),
+        emplacement: texte(j['emplacement']));
   }
 
-  Map<String, String?> versJson() => {'iframe': lecteur, 'boutons': boutons};
+  bool get vide => lecteur == null && boutons == null && emplacement == null;
+
+  Map<String, String?> versJson() =>
+      {'iframe': lecteur, 'boutons': boutons, 'emplacement': emplacement};
 }
 
 /// Un bouton de lecteur trouvé sur la page.
@@ -128,12 +140,28 @@ class ScriptsCinema {
     + " width:100vw !important; height:100vh !important; max-width:none !important; max-height:none !important;"
     + " margin:0 !important; border:0 !important; transform:none !important;"
     + " z-index:2147483647 !important; background:#000 !important; }";
-  var style = document.createElement('style');
-  style.id = 'us-cinema-style';
-  style.textContent = css;
-  (document.head || document.documentElement).appendChild(style);
+  window.__usCinemaCss = css;
   window.__usModeCinema = ${cinema ? 'true' : 'false'};
-  if (window.__usModeCinema) document.documentElement.classList.add('us-attente');
+  // WebView2 (Windows) lance ce script avant que le document existe
+  // (document.documentElement est null) : les règles sont posées dès qu'il
+  // apparaît. Sur Android, il existe déjà.
+  function poser() {
+    var racine = document.documentElement;
+    if (!racine) return false;
+    if (!document.getElementById('us-cinema-style')) {
+      var style = document.createElement('style');
+      style.id = 'us-cinema-style';
+      style.textContent = css;
+      (document.head || racine).appendChild(style);
+    }
+    if (window.__usModeCinema) racine.classList.add('us-attente');
+    return true;
+  }
+  if (!poser()) {
+    var obs = new MutationObserver(function () { if (poser()) obs.disconnect(); });
+    obs.observe(document, { childList: true, subtree: true });
+    document.addEventListener('DOMContentLoaded', poser);
+  }
 })();
 ''';
 
@@ -145,14 +173,34 @@ class ScriptsCinema {
   if (window.__usCinema) return;
   var CONF = ${jsonEncode(selecteurs.versJson())};
   var DUREE = 6000;
-  var MOTS = /lecteur|serveur|server|player|uqload|vidoza|voe|dood|streamtape|filemoon|vidmoly|sibnet|sendvid|myvi|mixdrop|netu|upstream|lulu|smooth|veev|vidguard|streamwish|vudeo|fembed|hydrax|moon|\\bvk\\b|ok\\.ru/i;
+  var MOTS = /lecteur|serveur|server|servidor|player|uqload|vidoza|voe|dood|streamtape|filemoon|vidmoly|sibnet|sendvid|myvi|mixdrop|netu|upstream|lulu|smooth|veev|vidguard|streamwish|vudeo|fembed|hydrax|moon|\\bvk\\b|ok\\.ru/i;
   var html = document.documentElement;
   var debut = Date.now(), fin = debut + DUREE;
-  var lecteur = null, chemin = null, groupe = [], dernier = '', actif = false, minuteur = null, observateur = null, veille = null;
+  var lecteur = null, chemin = null, groupe = [], dernier = '', actif = false, minuteur = null, observateur = null, veille = null, veilleServeur = null;
 
-  function envoyer(o) {
-    try { window.flutter_inappwebview.callHandler('$canal', JSON.stringify(o)); } catch (e) {}
+  // Le pont vers l'appli (window.flutter_inappwebview) peut arriver après ce
+  // script (WebView2, Windows) : le dernier message est gardé et envoyé dès
+  // que le pont est prêt, au lieu d'être perdu.
+  var enAttente = null, relance = null;
+  function pont() {
+    var b = window.flutter_inappwebview;
+    return b && typeof b.callHandler === 'function' ? b : null;
   }
+  function vider() {
+    var b = pont();
+    if (!b || !enAttente) return !enAttente;
+    var o = enAttente; enAttente = null;
+    try { b.callHandler('$canal', JSON.stringify(o)); } catch (e) {}
+    return true;
+  }
+  function envoyer(o) {
+    enAttente = o;
+    if (vider()) return;
+    if (!relance) relance = setInterval(function () {
+      if (vider()) { clearInterval(relance); relance = null; }
+    }, 250);
+  }
+  window.addEventListener('flutterInAppWebViewPlatformReady', vider);
   function texte(el) { return (el.textContent || '').replace(/\\s+/g, ' ').trim(); }
   function taille(el) { var r = el.getBoundingClientRect(); return { l: Math.round(r.width), h: Math.round(r.height) }; }
   function affiche(el) { var s = getComputedStyle(el); return s.display !== 'none'; }
@@ -178,6 +226,9 @@ class ScriptsCinema {
   var NOM_LECTEUR = /player|lecteur|video|iframe/i;
   var NOM_EXCLU = /over|under|\bads?\b|pub|banner|popup|modal|list|menu|nav|control|tabs?\b|thumb|related|comment/i;
   function emplacement() {
+    if (CONF.emplacement) {
+      try { var e = document.querySelector(CONF.emplacement); if (e) return e; } catch (x) {}
+    }
     var c = [], tous = document.querySelectorAll('[id],[class]');
     for (var i = 0; i < tous.length; i++) {
       var el = tous[i];
@@ -211,11 +262,29 @@ class ScriptsCinema {
     }
   }
 
+  // Un <video> nu dans un lecteur maison (Anime-Ultime) : ses commandes sont
+  // des voisins, donc masquées avec le reste. On lui rend les commandes du
+  // navigateur : lecture, avance, sous-titres (<track>) et plein écran, qui
+  // passe par onEnterFullscreen comme celui d'une iframe. Retirées en page
+  // complète, où le site a les siennes.
+  function rendreCommandes(el) {
+    if (!el || el.tagName !== 'VIDEO' || el.controls) return;
+    el.controls = true;
+    el.setAttribute('data-us-commandes', '1');
+  }
+  function retirerCommandes() {
+    var v = document.querySelectorAll('video[data-us-commandes]');
+    for (var i = 0; i < v.length; i++) { v[i].controls = false; v[i].removeAttribute('data-us-commandes'); }
+  }
+
   // L'emplacement cède sa place au lecteur que le site y a chargé.
-  function promouvoir(reel) {
-    lecteur.removeAttribute('data-us-lecteur');
-    lecteur = reel; chemin = 'heuristique';
+  function promouvoir(reel, par) {
+    if (lecteur) lecteur.removeAttribute('data-us-lecteur');
+    lecteur = reel; chemin = par || 'heuristique';
+    html.classList.add('us-cinema');
+    html.classList.remove('us-attente');
     lecteur.setAttribute('data-us-lecteur', '1');
+    rendreCommandes(lecteur);
     masquerAutour();
   }
 
@@ -231,6 +300,9 @@ class ScriptsCinema {
         // le site a remplacé l'emplacement : courte nouvelle recherche
         finVeille(); lecteur = null; chercher(4000); return;
       }
+      // le lecteur désigné par le serveur d'abord (créé après l'appui sur ▶)
+      var srv = parServeur();
+      if (srv && srv !== lecteur) { finVeille(); finVeilleServeur(); promouvoir(srv, 'serveur'); signaler(); return; }
       var reel = lecteurReel(zone);
       if (reel && reel !== lecteur) { finVeille(); promouvoir(reel); signaler(); }
     });
@@ -239,10 +311,15 @@ class ScriptsCinema {
   }
   function finVeille() { if (veille) { veille.disconnect(); veille = null; } }
 
+  // Le lecteur désigné par le serveur, s'il est déjà dans la page.
+  function parServeur() {
+    if (!CONF.iframe) return null;
+    try { return document.querySelector(CONF.iframe); } catch (x) { return null; }
+  }
+
   function trouverLecteur() {
-    if (CONF.iframe) {
-      try { var e = document.querySelector(CONF.iframe); if (e) return { el: e, chemin: 'serveur' }; } catch (x) {}
-    }
+    var e = parServeur();
+    if (e) return { el: e, chemin: 'serveur' };
     var reel = lecteurReel();
     if (reel) return { el: reel, chemin: 'heuristique' };
     var place = emplacement();
@@ -250,7 +327,7 @@ class ScriptsCinema {
   }
 
   function estActif(el) {
-    var sel = '.active,.selected,.current,.on,[aria-selected="true"],[aria-pressed="true"]';
+    var sel = '.active,.is-active,.selected,.current,.on,[aria-selected="true"],[aria-pressed="true"]';
     return !!(el.matches(sel) || (el.parentElement && el.parentElement.matches(sel)));
   }
 
@@ -310,6 +387,12 @@ class ScriptsCinema {
   function verifier() {
     if (!actif) return;
     if (lecteur && !document.contains(lecteur)) lecteur = null; // remplacé par le site
+    // Le lecteur du serveur peut être inséré par le site après un premier
+    // choix (Flemmix le crée en JavaScript) : il remplace alors tout autre.
+    if (lecteur && chemin !== 'serveur') {
+      var s = parServeur();
+      if (s && s !== lecteur) promouvoir(s, 'serveur');
+    }
     // Emplacement : dès que le site y charge son lecteur (après le clic sur
     // play), c'est ce lecteur qui passe en grand.
     if (lecteur && chemin === 'emplacement') {
@@ -321,6 +404,7 @@ class ScriptsCinema {
       if (r) {
         lecteur = r.el; chemin = r.chemin;
         lecteur.setAttribute('data-us-lecteur', '1');
+        rendreCommandes(lecteur);
         html.classList.add('us-cinema');
         html.classList.remove('us-attente');
       }
@@ -340,7 +424,27 @@ class ScriptsCinema {
     }
     // le clic sur play peut tarder : veille légère sur l'emplacement
     if (actif) surveillerEmplacement();
+    if (actif) attendreServeur();
   }
+
+  // Sélecteur du serveur pas encore trouvé à la fin de la recherche : on
+  // l'attend encore 60 s au plus, en ne réagissant qu'aux changements de la
+  // page (pas de boucle), puis on abandonne.
+  function attendreServeur() {
+    if (veilleServeur || !CONF.iframe || chemin === 'serveur' || !window.MutationObserver) return;
+    var attente = null;
+    veilleServeur = new MutationObserver(function () {
+      if (attente) return;
+      attente = setTimeout(function () {
+        attente = null;
+        var s = parServeur();
+        if (s && s !== lecteur) { finVeille(); finVeilleServeur(); promouvoir(s, 'serveur'); signaler(); }
+      }, 250);
+    });
+    veilleServeur.observe(html, { childList: true, subtree: true });
+    setTimeout(finVeilleServeur, 60000);
+  }
+  function finVeilleServeur() { if (veilleServeur) { veilleServeur.disconnect(); veilleServeur = null; } }
 
   function chercher(duree) {
     actif = true;
@@ -379,17 +483,28 @@ class ScriptsCinema {
       finVeille();
       arreter();
       html.classList.remove('us-cinema', 'us-attente');
+      retirerCommandes();
       window.__usModeCinema = false;
     },
     cinema: function () {
       window.__usModeCinema = true;
       dernier = '';
-      if (lecteur && document.contains(lecteur)) { actif = true; html.classList.add('us-cinema'); signaler(); return; }
+      if (lecteur && document.contains(lecteur)) {
+        actif = true; html.classList.add('us-cinema'); rendreCommandes(lecteur); signaler(); return;
+      }
       lecteur = null;
       html.classList.add('us-attente');
       chercher(DUREE);
     }
   };
+
+  // Règles du mode cinéma absentes (script de début lancé trop tôt) : posées ici.
+  if (!document.getElementById('us-cinema-style') && window.__usCinemaCss) {
+    var st = document.createElement('style');
+    st.id = 'us-cinema-style';
+    st.textContent = window.__usCinemaCss;
+    (document.head || html).appendChild(st);
+  }
 
   if (window.__usModeCinema) chercher(DUREE);
 })();
@@ -398,8 +513,17 @@ class ScriptsCinema {
 
 /// « LECTEUR  Moon » et « lecteur moon » désignent le même lecteur : on
 /// compare sans casse, sans espaces ni ponctuation.
-String cleLecteur(String libelle) =>
-    libelle.toLowerCase().replaceAll(RegExp(r'[^a-z0-9àâäéèêëîïôöùûüç]'), '');
+///
+/// Les dates et heures du libellé sont ignorées : JustStream écrit
+/// « Lien 1 : voe Add: 26-11-2026 11:34 HDTV », et la date d'ajout change
+/// d'un épisode à l'autre ; sans cela, le lecteur retenu ne serait jamais
+/// retrouvé à l'épisode suivant.
+String cleLecteur(String libelle) => libelle
+    .toLowerCase()
+    .replaceAll(RegExp(r'\badd\s*:'), ' ')
+    .replaceAll(RegExp(r'\b\d{1,4}[-/.]\d{1,2}[-/.]\d{2,4}\b'), ' ')
+    .replaceAll(RegExp(r'\b\d{1,2}[:h]\d{2}\b'), ' ')
+    .replaceAll(RegExp(r'[^a-z0-9àâäéèêëîïôöùûüç]'), '');
 
 /// Lecteur retenu pour ce site, s'il est dans la page et n'est pas déjà
 /// celui en cours ; sinon null (rien à faire).
