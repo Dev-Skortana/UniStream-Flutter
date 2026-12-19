@@ -1,0 +1,27 @@
+event: debut
+data: {"id": "e24fd3525616", "cache": false}
+
+event: site
+data: {"id_site": "JPMNDUBXQIVP", "nom": "Anime-sama", "statut": "en_cours", "cache": false}
+
+event: site
+data: {"id_site": "ODPSHHKKCOVG", "nom": "VoirDrama", "statut": "en_cours", "cache": false}
+
+event: site
+data: {"id_site": "KOHJMRARYVNC", "nom": "JustStream", "statut": "en_cours", "cache": false}
+
+event: catalogue
+data: {"oeuvres": [], "complet": true}
+
+event: site
+data: {"id_site": "KOHJMRARYVNC", "nom": "JustStream", "statut": "rien", "cache": false, "duree_ms": 1600}
+
+event: site
+data: {"id_site": "JPMNDUBXQIVP", "nom": "Anime-sama", "statut": "rien", "cache": false, "duree_ms": 2274}
+
+event: site
+data: {"id_site": "ODPSHHKKCOVG", "nom": "VoirDrama", "statut": "rien", "cache": false, "duree_ms": 2679}
+
+event: fin
+data: {"raison": "termine"}
+
