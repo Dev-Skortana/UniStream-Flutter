@@ -442,6 +442,12 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// Scripts injectés dans chaque page : masquage au début (anti-éclair),
   /// recherche du lecteur à la fin du HTML.
   UnmodifiableListView<UserScript> _scripts() => UnmodifiableListView([
+        // Linux : pop-ups refusées à la source, iframes des lecteurs comprises.
+        if (CapacitesPlateforme.popupsDansLaPage)
+          UserScript(
+              source: FiltrePub.scriptSansPopup,
+              injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+              forMainFrameOnly: false),
         UserScript(
             source: ScriptsCinema.debut(cinema: _cinema),
             injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START),

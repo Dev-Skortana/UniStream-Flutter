@@ -52,6 +52,51 @@ class FiltrePub {
     return _vide;
   }
 
+  /// Refuse les nouvelles fenêtres (pop-ups), dans la page ET dans les iframes
+  /// des lecteurs (voir [CapacitesPlateforme.popupsDansLaPage]).
+  ///
+  /// `window.open` renvoie null, comme dans un navigateur qui bloque les
+  /// pop-ups. Un lien vers une nouvelle fenêtre est ignoré s'il mène à un autre
+  /// site, ouvert sur place sinon.
+  static const String scriptSansPopup = r'''
+(function () {
+  if (window.__unistreamSansPopup) return;
+  window.__unistreamSansPopup = true;
+
+  function surPlace(cible) { return /^_(self|top|parent)$/i.test(cible || ''); }
+  function nouvelleFenetre(a) { return !!a.target && !surPlace(a.target); }
+
+  var ouvrir = window.open;
+  function sansPopup(url, cible) {
+    return surPlace(cible) ? ouvrir.apply(window, arguments) : null;
+  }
+  try {
+    Object.defineProperty(window, 'open', {
+      configurable: false,
+      get: function () { return sansPopup; },
+      set: function () {}
+    });
+  } catch (e) { window.open = sansPopup; }
+
+  // Vrai si le clic doit être ignoré.
+  function refuser(a) {
+    if (!a || !nouvelleFenetre(a)) return false;
+    if (a.hostname && a.hostname !== location.hostname) return true;
+    a.target = '_self';
+    return false;
+  }
+  window.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (refuser(a)) e.preventDefault();
+  }, true);
+  // Liens créés par script, jamais ajoutés à la page : pas d'évènement ci-dessus.
+  var cliquer = HTMLElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () {
+    if (!refuser(this)) cliquer.call(this);
+  };
+})();
+''';
+
   /// Pour `contentBlockers` (mode natif).
   static List<ContentBlocker> reglesNatives() => motifs
       .map((m) => ContentBlocker(

@@ -79,6 +79,12 @@ class CapacitesPlateforme {
   static bool get cadreNavigationFiable =>
       !kIsWeb && _p != TargetPlatform.linux;
 
+  /// La WebView charge les pop-ups refusées DANS la page au lieu de les
+  /// ignorer (module Linux, `javaScriptCanOpenWindowsAutomatically: false`) :
+  /// chaque pub remplaçait le lecteur. Elles sont alors arrêtées à la source,
+  /// par un script (`FiltrePub.scriptSansPopup`).
+  static bool get popupsDansLaPage => !kIsWeb && _p == TargetPlatform.linux;
+
   /// La fenêtre de l'appli peut passer en plein écran (window_manager).
   static bool get fenetre => bureau;
 
