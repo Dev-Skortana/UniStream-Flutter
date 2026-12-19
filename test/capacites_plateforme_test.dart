@@ -18,6 +18,15 @@ void main() {
     expect(CapacitesPlateforme.cadreNavigationFiable, isTrue);
   });
 
+  test('pop-ups chargées dans la page : Linux seulement', () {
+    for (final p in TargetPlatform.values) {
+      debugDefaultTargetPlatformOverride = p;
+      expect(CapacitesPlateforme.popupsDansLaPage, p == TargetPlatform.linux,
+          reason: '$p');
+    }
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   test('Linux : la WebView ne distingue pas page principale et iframes', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     expect(CapacitesPlateforme.cadreNavigationFiable, isFalse);
