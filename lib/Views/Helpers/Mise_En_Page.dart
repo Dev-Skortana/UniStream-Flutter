@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 /// Seuils de mise en page selon la largeur disponible (en pixels logiques),
 /// d'après les classes de largeur de Material 3.
 ///
@@ -19,4 +21,8 @@ class MiseEnPage {
 
   /// Rail avec libellés à côté des icônes (place suffisante).
   static bool railEtendu(double largeur) => largeur >= 1200;
+
+  /// Marge de chaque côté d'une page en une colonne : 16 sur téléphone ; au-delà de [contenu], ce qu'il faut pour
+  /// la centrer. Une marge plutôt qu'une largeur limitée : la page entière défile à la molette, marges comprises.
+  static double marge(double largeur, {double contenu = large}) => math.max(16, (largeur - contenu) / 2);
 }

@@ -79,7 +79,7 @@ class ViewOutils extends StatelessWidget {
         _Groupe(children: [
           ListTile(
             leading: const Icon(Icons.library_add_outlined),
-            title: const Text('Ajouter depuis le serveur'),
+            title: const Text('Ajouter une œuvre'),
             subtitle: const Text('Recherche et nouveautés des 7 derniers jours'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _ouvrir(context, const ViewAjoutOeuvre(),

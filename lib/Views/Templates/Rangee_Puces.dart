@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
-/// Rangée de puces qui défile horizontalement, bord à bord (marges de 16
-/// incluses). Bibliothèque et écran d'ajout.
+/// Rangée de puces qui défile horizontalement, bord à bord ([marge]
+/// incluse). Bibliothèque et écran d'ajout.
 class RangeePuces extends StatelessWidget {
   final List<Widget> children;
-  const RangeePuces({super.key, required this.children});
+  final double marge;
+  const RangeePuces({super.key, required this.children, this.marge = 16});
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -12,7 +13,7 @@ class RangeePuces extends StatelessWidget {
         height: 48,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: EdgeInsets.symmetric(horizontal: marge),
           itemCount: children.length,
           separatorBuilder: (_, __) => const SizedBox(width: 8),
           itemBuilder: (_, i) => Center(child: children[i]),

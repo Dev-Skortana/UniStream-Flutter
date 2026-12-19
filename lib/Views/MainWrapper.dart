@@ -139,7 +139,7 @@ class MainWrapperState extends State<MainWrapper> {
         actions: [
           IconButton(
             icon: const Icon(Icons.library_add_outlined),
-            tooltip: 'Ajouter depuis le serveur',
+            tooltip: 'Ajouter une œuvre',
             onPressed: () => _ouvrir(const ViewAjoutOeuvre()),
           ),
           // Synchronisation est dans Outils (décision du 11/12) : sa place va à l'assistant.

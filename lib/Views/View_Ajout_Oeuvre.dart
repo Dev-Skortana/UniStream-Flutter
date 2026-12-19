@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:unistream/Views/Helpers/Mise_En_Page.dart';
 import 'package:unistream/Views/Templates/Bouton_Theme.dart';
 import 'package:unistream/Views/Templates/Rangee_Puces.dart';
 import 'package:unistream/Views/Templates/Recherche_Sites_Widgets.dart';
@@ -100,8 +101,12 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
     );
   }
 
+  /// Sur PC, tablette et TV, la page reste une colonne centrée au lieu de s'étirer.
+  double _marge(BuildContext context) => MiseEnPage.marge(MediaQuery.sizeOf(context).width);
+
   Widget _contenu(BuildContext context, ViewmodelAjoutOeuvre vm) {
     final occupe = vm.occupe.value;
+    final marge = _marge(context);
     final a = vm.apercu.value;
     if (a == null) _cleAffichee = null;
     if (a != null && a.version.cle != _cleAffichee) {
@@ -110,7 +115,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
     }
     return Column(children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        padding: EdgeInsets.fromLTRB(marge, 12, marge, 0),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (!vm.apiConfiguree)
             const ListTile(
@@ -155,7 +160,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
       ),
       const SizedBox(height: 4),
       // bord à bord, comme dans la Bibliothèque : la rangée défile sous les marges
-      _filtres(vm, occupe),
+      _filtres(vm, occupe, marge),
       SizedBox(height: 4, child: vm.chercheEnCours.value ? const LinearProgressIndicator() : null),
       if (vm.erreur.value != null)
         ListTile(
@@ -164,7 +169,9 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
             title: Text(vm.erreur.value!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
       if (occupe) ListTile(dense: true, leading: const CircularProgressIndicator(), title: Text(vm.etape.value ?? '')),
       if (a != null)
-        Expanded(child: ListView(padding: const EdgeInsets.all(16), children: [_apercu(context, vm, a, occupe)]))
+        Expanded(child: ListView(
+                padding: EdgeInsets.symmetric(horizontal: marge, vertical: 16),
+                children: [_apercu(context, vm, a, occupe)]))
       else ...[
         _intitule(context, vm),
         Expanded(child: _liste(context, vm, occupe)),
@@ -177,12 +184,12 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
   /// Bibliothèque. Dès qu'un filtre est actif, « n filtres ✕ » s'affiche en
   /// tête : visible même si les puces cochées sont hors de l'écran.
   /// Une langue ou une catégorie inconnue reste affichée (voir FiltresAjout).
-  Widget _filtres(ViewmodelAjoutOeuvre vm, bool occupe) {
+  Widget _filtres(ViewmodelAjoutOeuvre vm, bool occupe, double marge) {
     final f = vm.filtres.value;
     final int n = f.langues.length + f.categories.length + f.familles.length;
     Widget puce(String libelle, bool choisi, VoidCallback action) => FilterChip(
         label: Text(libelle), selected: choisi, onSelected: occupe ? null : (_) => action());
-    return RangeePuces(children: [
+    return RangeePuces(marge: marge, children: [
       if (n > 0)
         InputChip(
           label: Text(n == 1 ? '1 filtre' : '$n filtres'),
@@ -213,7 +220,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
     final nouvelle = _recherche.text.trim();
     final modifiee = nouvelle.isNotEmpty && vm.sites.saisieModifiee(nouvelle);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      padding: EdgeInsets.symmetric(horizontal: _marge(context), vertical: 4),
       child: Align(
         alignment: Alignment.centerLeft,
         child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -235,7 +242,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
     return SafeArea(
       top: false,
       child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 16),
+        margin: EdgeInsets.symmetric(horizontal: _marge(context)),
         decoration: BoxDecoration(border: Border(top: BorderSide(color: c.outlineVariant))),
         child: Row(children: [
           Expanded(
@@ -296,7 +303,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
     }
     if (groupes.isEmpty && !introuvable && (etat == null || etat.terminee)) elements.add(_vide(vm));
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      padding: EdgeInsets.fromLTRB(_marge(context), 4, _marge(context), 16),
       itemCount: elements.length,
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (_, i) => elements[i],

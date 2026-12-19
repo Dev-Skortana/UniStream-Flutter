@@ -74,7 +74,7 @@ class BlocAssistantRecherche extends StatelessWidget {
             ),
             if (ajouterDepuisServeur != null) ...[
               const SizedBox(height: 8),
-              OutlinedButton(onPressed: ajouterDepuisServeur, child: const Text('Ajouter depuis le serveur')),
+              OutlinedButton(onPressed: ajouterDepuisServeur, child: const Text('Ajouter une œuvre')),
             ],
           ]),
         );
