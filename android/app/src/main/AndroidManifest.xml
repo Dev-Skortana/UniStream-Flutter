@@ -1,5 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Assistant : question à la voix (speech_to_text). Demandée au premier appui sur le micro. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Le micro n'est pas exigé : une TV ou une box sans micro installe quand même l'appli. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <uses-permission android:name="com.google.android.gms.permission.AD_ID"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
@@ -57,6 +61,14 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Android 11+ : sans ces déclarations, les services de reconnaissance et de synthèse
+             vocales sont invisibles pour l'appli (visibilité des paquets). -->
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
         </intent>
     </queries>
 </manifest>

@@ -13,7 +13,8 @@ class SelecteursLecture {
   /// Le lecteur vidéo (« iframe#player »).
   final String? lecteur;
 
-  /// Les boutons qui changent de lecteur (« .server-list li »).
+  /// Les boutons qui changent de lecteur (« .server-list li »), ou les
+  /// `<option>` d'un menu de lecteurs (« select.host-select option »).
   final String? boutons;
 
   /// Le bloc à montrer tant que le lecteur n'existe pas encore, bouton ▶
@@ -337,7 +338,14 @@ class ScriptsCinema {
     if (CONF.boutons) {
       try {
         var b = document.querySelectorAll(CONF.boutons), l = [];
-        for (var i = 0; i < b.length; i++) if (texte(b[i])) l.push({ el: b[i] });
+        for (var i = 0; i < b.length; i++) {
+          // <option> d'un menu (VoirAnime) : un clic ne fait rien, on passe
+          // par le menu (selectedIndex + événements input et change).
+          if (b[i].tagName === 'OPTION') {
+            var m = b[i].closest('select');
+            if (m && b[i].text.trim()) l.push({ select: m, option: b[i] });
+          } else if (texte(b[i])) l.push({ el: b[i] });
+        }
         if (l.length) return l;
       } catch (x) {}
     }

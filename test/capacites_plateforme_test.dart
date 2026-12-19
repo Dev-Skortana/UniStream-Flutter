@@ -3,7 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 
 void main() {
-  tearDown(() => debugDefaultTargetPlatformOverride = null);
+  tearDown(() {
+    debugDefaultTargetPlatformOverride = null;
+    CapacitesPlateforme.tvPourLesTests = false;
+  });
 
   test('Android : recherche sur l\'appareil et onglet intégré, pas de fenêtre', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -44,5 +47,32 @@ void main() {
       debugDefaultTargetPlatformOverride = p;
       expect(CapacitesPlateforme.filtrePub, mode, reason: '$p');
     });
+  });
+
+  test('Voix : partout sauf Linux ; raccourci d\'icône sur mobile seulement', () {
+    final attendu = {
+      TargetPlatform.android: (true, true),
+      TargetPlatform.iOS: (true, true),
+      TargetPlatform.windows: (true, false),
+      TargetPlatform.macOS: (true, false),
+      TargetPlatform.linux: (false, false),
+    };
+    attendu.forEach((p, a) {
+      debugDefaultTargetPlatformOverride = p;
+      expect((CapacitesPlateforme.voixEntree, CapacitesPlateforme.raccourcisIcone), a, reason: '$p');
+      expect(CapacitesPlateforme.voixSortie, CapacitesPlateforme.voixEntree, reason: '$p');
+    });
+  });
+
+  test('TV Android : ni micro ni raccourci d\'icône ; la voix en sortie reste', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    CapacitesPlateforme.tvPourLesTests = true;
+    expect(CapacitesPlateforme.tv, isTrue);
+    expect(CapacitesPlateforme.voixEntree, isFalse);
+    expect(CapacitesPlateforme.raccourcisIcone, isFalse);
+    expect(CapacitesPlateforme.voixSortie, isTrue);
+    // « TV » n'a de sens que sous Android
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    expect(CapacitesPlateforme.tv, isFalse);
   });
 }

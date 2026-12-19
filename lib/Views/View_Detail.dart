@@ -5,6 +5,7 @@ import 'package:unistream/Services/Features/Historique/Suivi_Visionnage.dart';
 import 'package:unistream/ViewModels/ViewModel_Detail.dart';
 import 'package:unistream/Views/Templates/Affiche_Teintee.dart';
 import 'package:unistream/Views/Templates/Bouton_Theme.dart';
+import 'package:unistream/Views/Templates/Entree_Assistant.dart';
 import 'package:unistream/Views/Feuille_Lecture.dart';
 
 /// Écran Détail d'une œuvre, ouvert depuis la Bibliothèque.
@@ -78,6 +79,8 @@ class ViewDetailState extends State<ViewDetail> {
               const SizedBox(height: 8),
               _ligneSuivi(context, suivi),
             ],
+            BlocAssistantDetail(
+                titre: widget.oeuvre.video.titre, estSerie: _vm.estSerie),
             if (_vm.erreur.value != null) ...[
               const SizedBox(height: 12),
               Text(_vm.erreur.value!,

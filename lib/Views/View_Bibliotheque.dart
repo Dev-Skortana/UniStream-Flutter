@@ -5,6 +5,9 @@ import 'package:unistream/Services/Features/Historique/Suivi_Visionnage.dart';
 import 'package:unistream/ViewModels/ViewModel_Bibliotheque.dart';
 import 'package:unistream/Views/Templates/Affiche_Teintee.dart';
 import 'package:unistream/Views/Templates/Carte_Focus.dart';
+import 'package:unistream/Views/Templates/Entree_Assistant.dart';
+import 'package:unistream/Views/Templates/Saisie_Tv.dart';
+import 'package:unistream/Views/View_Ajout_Oeuvre.dart';
 import 'package:unistream/Views/View_Detail.dart';
 
 /// Onglet « Bibliothèque » : toutes les œuvres en grille d'affiches,
@@ -18,6 +21,9 @@ class ViewBibliotheque extends StatefulWidget {
 
 class ViewBibliothequeState extends State<ViewBibliotheque> {
   final ViewmodelBibliotheque _vm = ViewmodelBibliotheque();
+
+  /// Texte de la recherche : le clavier de l'appli (TV) écrit ici.
+  final TextEditingController _recherche = TextEditingController();
 
   static const Map<FamilleOeuvre, String> _familles = {
     FamilleOeuvre.anime: 'Animes',
@@ -37,6 +43,7 @@ class ViewBibliothequeState extends State<ViewBibliotheque> {
 
   @override
   void dispose() {
+    _recherche.dispose();
     _vm.dispose();
     super.dispose();
   }
@@ -65,11 +72,19 @@ class ViewBibliothequeState extends State<ViewBibliotheque> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: SearchBar(
-                hintText: 'Rechercher un titre',
-                leading: const Icon(Icons.search),
-                elevation: const WidgetStatePropertyAll<double>(0),
+              child: SaisieTv(
+                controleur: _recherche,
+                titre: 'Rechercher un titre',
+                libelleValider: 'Terminé',
                 onChanged: _vm.rechercher,
+                rayon: BorderRadius.circular(28),
+                champ: SearchBar(
+                  controller: _recherche,
+                  hintText: 'Rechercher un titre',
+                  leading: const Icon(Icons.search),
+                  elevation: const WidgetStatePropertyAll<double>(0),
+                  onChanged: _vm.rechercher,
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -160,6 +175,16 @@ class ViewBibliothequeState extends State<ViewBibliotheque> {
                   : 'Aucune œuvre ne correspond.',
               textAlign: TextAlign.center,
             ),
+            // une recherche par titre sans résultat : l'assistant peut chercher sur les sites
+            if (_vm.filtre.value.recherche.trim() case final q when q.isNotEmpty)
+              BlocAssistantRecherche(
+                recherche: q,
+                ajouterDepuisServeur: () async {
+                  await Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => ViewAjoutOeuvre(rechercheInitiale: q)));
+                  if (mounted) _vm.charger();
+                },
+              ),
           ],
         ),
       );

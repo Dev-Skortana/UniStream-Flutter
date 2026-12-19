@@ -7,6 +7,7 @@ import 'package:unistream/Views/Helpers/Couleurs_Affiches.dart';
 import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Templates/Affiche_Teintee.dart';
 import 'package:unistream/Views/Templates/Carte_Focus.dart';
+import 'package:unistream/Views/Templates/Entree_Assistant.dart';
 import 'package:unistream/Views/View_Detail.dart';
 
 /// Onglet Accueil « salon » : une œuvre en vedette sur un dégradé tiré de son
@@ -85,6 +86,8 @@ class ViewAccueilState extends State<ViewAccueil> {
               if (contenu.estVide) _vide(context),
               for (final rangee in contenu.rangees)
                 _Rangee(rangee: rangee, suivis: _vm.suivis, onOuvrir: _ouvrir),
+              // en fin de rangées : découvrir l'assistant sans prendre de place en haut
+              const TuileAssistant(),
             ],
           ),
         );

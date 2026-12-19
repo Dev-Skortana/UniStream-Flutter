@@ -15,6 +15,7 @@ import 'package:unistream/Services/Databases/Reboot_Database_Manager.dart';
 import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
 import 'package:unistream/Views/MainWrapper.dart';
+import 'package:unistream/Views/Helpers/Defilement_Focus.dart';
 import 'package:unistream/Views/Helpers/Retour_Clavier.dart';
 import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Helpers/Theme_Controller.dart';
@@ -23,6 +24,8 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // PC : plein écran de la fenêtre depuis l'écran de lecture.
   if (CapacitesPlateforme.fenetre) await windowManager.ensureInitialized();
+  // Android TV : pas de micro pour l'assistant (voir CapacitesPlateforme.voixEntree).
+  await CapacitesPlateforme.detecterTv();
   // Config passée au lancement (--dart-define-from-file=config.json) : sans
   // elle, l'appli bascule en silence sur la recherche du téléphone.
   debugPrint("[Config] ${ApiUnistreamConfig.resume()}");
@@ -91,9 +94,22 @@ class MyApp extends StatelessWidget {
       darkTheme: darkMode,
       themeMode: context.watch<ThemeController>().value,
       navigatorKey: navigateur,
-      builder: (context, enfant) =>
-          RetourClavier(navigateur: navigateur, child: enfant ?? const SizedBox()),
+      navigatorObservers: [_TraceNavigation()],
+      // Flèches : défilement en douceur jusqu'à l'élément qui prend le focus.
+      builder: (context, enfant) => FocusTraversalGroup(
+        policy: DefilementFocus.politique(),
+        child: RetourClavier(
+            navigateur: navigateur, child: enfant ?? const SizedBox()),
+      ),
       home: AnimatedSplashScreenWidget(),
     );
   }
+}
+
+/// Trace chaque écran retiré : deux lignes pour un seul Retour signalent une
+/// touche livrée deux fois.
+class _TraceNavigation extends NavigatorObserver {
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      debugPrint('[Navigation] écran retiré : ${route.runtimeType}');
 }

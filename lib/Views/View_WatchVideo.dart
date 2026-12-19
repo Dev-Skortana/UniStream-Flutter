@@ -3,6 +3,8 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:unistream/Services/Features/Lecture/Filtre_Pub.dart';
@@ -217,6 +219,8 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     super.initState();
     _ecransOuverts++;
     if (CapacitesPlateforme.bureau) HardwareKeyboard.instance.addHandler(_clavier);
+    // TV : ↑ ↓ pendant que la page a le focus Android, signalés par MainActivity.
+    if (CapacitesPlateforme.tv) _plateforme.setMethodCallHandler(_appelNatif);
     _definirSite(widget.UrlSiteVideo);
     _nomDuSite = _nom(nameSite);
     // Dit si le serveur a fourni des sélecteurs : une trace [Cinéma] restée
@@ -325,6 +329,9 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
 
   @override
   void dispose() {
+    if (CapacitesPlateforme.tv) _plateforme.setMethodCallHandler(null);
+    _focusLecteur.dispose();
+    _focusRetourBarre.dispose();
     // Le widget InAppWebView détruit LUI-MÊME son contrôleur : l'appeler ici
     // une deuxième fois provoquait « used after being disposed ».
     _webViewController = null;
@@ -763,9 +770,26 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
 
   /// Retour : on remonte d'abord l'historique de la WebView,
   /// et on ne quitte l'écran que lorsqu'il est vide.
+  /// Deux Retour en moins de 2 s quittent toujours l'écran : rien (plein
+  /// écran qui ne se ferme pas, historique rempli par les pubs) ne doit
+  /// pouvoir y enfermer.
+  DateTime _dernierRetour = DateTime.fromMillisecondsSinceEpoch(0);
+
   Future<void> _gererRetour() async {
     final InAppWebViewController? controller = _webViewController;
+    final DateTime maintenant = DateTime.now();
+    final bool insiste =
+        maintenant.difference(_dernierRetour) < const Duration(seconds: 2);
+    _dernierRetour = maintenant;
+    if (insiste) {
+      debugPrint("[Lecture] Retour : second appui, sortie de l'écran");
+      if (_pleinEcran) _sortirPleinEcran();
+      if (_fenetrePleinEcran) await _pleinEcranFenetre(false);
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
     if (_pleinEcran && controller != null) {
+      debugPrint("[Lecture] Retour : sortie du plein écran du lecteur");
       // Retour sort du plein écran du lecteur, sans quitter l'écran.
       try {
         await controller.evaluateJavascript(
@@ -780,10 +804,16 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
       await _pleinEcranFenetre(false);
       return;
     }
-    if (controller != null && await controller.canGoBack()) {
+    // TV : pas d'historique de la page. Les iframes du lecteur et les pubs y
+    // ajoutent des entrées invisibles : Retour semblait ne rien faire.
+    if (!CapacitesPlateforme.tv &&
+        controller != null &&
+        await controller.canGoBack()) {
+      debugPrint("[Lecture] Retour : page précédente du site");
       await controller.goBack();
       return;
     }
+    debugPrint("[Lecture] Retour : sortie de l'écran");
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -857,7 +887,15 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// en page (cinéma / page complète, portrait / paysage) sans recharger.
   Widget _webView() => KeyedSubtree(
         key: _cleWebView,
-        child: InAppWebView(
+        // TV : la WebView prend le focus de la télécommande, et OK y touche
+        // le centre du lecteur (voir _toucherLecteur).
+        child: Focus(
+          focusNode: _focusLecteur,
+          autofocus: CapacitesPlateforme.tv,
+          canRequestFocus: CapacitesPlateforme.tv,
+          skipTraversal: !CapacitesPlateforme.tv,
+          onKeyEvent: _toucheLecteur,
+          child: InAppWebView(
               initialSettings: InAppWebViewSettings(
                 javaScriptEnabled: true,
                 // Les pop-ups sont la 1re source de pubs : on les refuse.
@@ -926,7 +964,116 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
               },
               initialUrlRequest:
                   URLRequest(url: WebUri(widget.UrlSiteVideo))),
+        ),
       );
+
+  // ------------------------------------------------------- télécommande (TV)
+
+  final FocusNode _focusLecteur = FocusNode(debugLabel: 'lecteur');
+
+  /// Bouton Retour de la barre : là où ↑ amène le focus depuis le lecteur.
+  final FocusNode _focusRetourBarre = FocusNode(debugLabel: 'barre · retour');
+
+  /// Identifiants des touchers simulés : loin de ceux d'un vrai écran tactile.
+  static int _pointeurSimule = 1 << 20;
+
+  /// Dernier toucher simulé : deux OK rapprochés feraient un double toucher,
+  /// que bien des lecteurs prennent pour « plein écran ».
+  DateTime _dernierToucher = DateTime.fromMillisecondsSinceEpoch(0);
+
+  static const MethodChannel _plateforme = MethodChannel('unistream/plateforme');
+
+  /// Télécommande sur la WebView (TV) :
+  /// - OK, Entrée, lecture/pause : un toucher au centre du lecteur ;
+  /// - ← → (et avance, retour rapides) : passés au lecteur de la page, qui
+  ///   recule ou avance s'il gère les flèches (la plupart le font) ;
+  /// - ↑ ↓ : focus sur le bouton Retour de la barre (Retour, épisodes), qui
+  ///   apparaît à chaque touche.
+  KeyEventResult _toucheLecteur(FocusNode _, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    _montrerCommandes();
+    final LogicalKeyboardKey k = event.logicalKey;
+    if (k == LogicalKeyboardKey.select ||
+        k == LogicalKeyboardKey.enter ||
+        k == LogicalKeyboardKey.numpadEnter ||
+        k == LogicalKeyboardKey.mediaPlayPause) {
+      if (event is KeyDownEvent) _toucherLecteur();
+      return KeyEventResult.handled;
+    }
+    // ↑ ↓ : vers la barre. Le parcours aux flèches ne peut pas y mener seul :
+    // la barre est posée PAR-DESSUS la WebView, ses boutons sont à
+    // l'intérieur du rectangle du lecteur, donc jamais « au-dessus » de lui.
+    if (k == LogicalKeyboardKey.arrowUp || k == LogicalKeyboardKey.arrowDown) {
+      if (_focusRetourBarre.context == null) return KeyEventResult.ignored; // pas de barre (page complète)
+      if (event is KeyDownEvent) {
+        _allerALaBarre(k == LogicalKeyboardKey.arrowUp ? '↑' : '↓');
+      }
+      return KeyEventResult.handled;
+    }
+    final int? code = switch (k) {
+      LogicalKeyboardKey.arrowLeft || LogicalKeyboardKey.mediaRewind => 21, // KEYCODE_DPAD_LEFT
+      LogicalKeyboardKey.arrowRight || LogicalKeyboardKey.mediaFastForward => 22, // KEYCODE_DPAD_RIGHT
+      _ => null,
+    };
+    if (code == null) return KeyEventResult.ignored;
+    // Hors Android (mode TV forcé sur PC) : pas de canal natif ; la WebView reçoit déjà les flèches.
+    if (defaultTargetPlatform != TargetPlatform.android) return KeyEventResult.ignored;
+    _passerTouche(code);
+    return KeyEventResult.handled;
+  }
+
+  Future<dynamic> _appelNatif(MethodCall appel) async {
+    if (appel.method != 'versBarre' || !mounted) return null;
+    _allerALaBarre('↑↓ (page)');
+    return null;
+  }
+
+  /// Affiche la barre et met le focus sur son bouton Retour.
+  void _allerALaBarre(String origine) {
+    if (_focusRetourBarre.context == null) {
+      debugPrint("[Lecture] $origine : pas de barre (page complète)");
+      return;
+    }
+    debugPrint("[Lecture] $origine : focus sur la barre");
+    _montrerCommandes();
+    _focusRetourBarre.requestFocus();
+  }
+
+  Future<void> _passerTouche(int code) async {
+    try {
+      final bool? ok = await _plateforme.invokeMethod<bool>('toucheWebView', {'code': code});
+      if (ok != true) debugPrint("[Lecture] touche $code : aucune WebView affichée");
+    } catch (e) {
+      debugPrint("[Lecture] touche $code non transmise : $e");
+    }
+  }
+
+  /// Le lecteur est presque toujours dans une iframe d'un autre site : le
+  /// script ne peut pas y cliquer. Un toucher simulé côté Flutter, lui, est
+  /// transmis à la vue native comme un vrai toucher (MotionEvent) : Chromium
+  /// le livre à l'élément sous le doigt, iframe comprise.
+  ///
+  /// En mode cinéma, le lecteur remplit la WebView : son centre est celui de
+  /// la vue. En page complète, c'est aussi le centre (au mieux le lecteur,
+  /// sinon sans effet gênant).
+  void _toucherLecteur() {
+    final RenderObject? objet = _cleWebView.currentContext?.findRenderObject();
+    if (objet is! RenderBox || !objet.hasSize) return;
+    final DateTime maintenant = DateTime.now();
+    if (maintenant.difference(_dernierToucher) < const Duration(milliseconds: 600)) return;
+    _dernierToucher = maintenant;
+    final Offset centre = objet.localToGlobal(objet.size.center(Offset.zero));
+    final int id = _pointeurSimule++;
+    debugPrint("[Lecture] OK : toucher simulé au centre du lecteur");
+    GestureBinding.instance.handlePointerEvent(PointerDownEvent(
+        pointer: id, device: id, position: centre, kind: PointerDeviceKind.touch));
+    // Un vrai toucher dure quelques dizaines de ms ; certains lecteurs
+    // ignorent un appui et un relâchement simultanés.
+    Future<void>.delayed(const Duration(milliseconds: 60), () {
+      GestureBinding.instance.handlePointerEvent(PointerUpEvent(
+          pointer: id, device: id, position: centre, kind: PointerDeviceKind.touch));
+    });
+  }
 
   /// Pendant la recherche du lecteur, cet écran couvre la WebView (pas
   /// d'éclair du site complet). La page, elle, reste visible pour le moteur :
@@ -1121,6 +1268,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(children: [
             IconButton(
+              focusNode: _focusRetourBarre,
               tooltip: "Retour",
               icon: const Icon(Icons.arrow_back),
               onPressed: () => Navigator.of(context).maybePop(),
@@ -1358,13 +1506,24 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                           (CapacitesPlateforme.bureau ||
                               (_cinema && _etatCinema?.trouve == true)))
                         Positioned.fill(
-                          child: IgnorePointer(
+                          // Télécommande : chaque touche reçue dans la barre
+                          // la garde affichée (sinon le focus resterait sur
+                          // un bouton devenu invisible après 3 s).
+                          child: Focus(
+                            canRequestFocus: false,
+                            skipTraversal: true,
+                            onKeyEvent: (_, __) {
+                              _montrerCommandes();
+                              return KeyEventResult.ignored;
+                            },
+                            child: IgnorePointer(
                             ignoring: !_commandes,
                             child: AnimatedOpacity(
                               opacity: _commandes ? 1 : 0,
                               duration: const Duration(milliseconds: 200),
                               child: _commandesPaysage(cs, tt),
                             ),
+                          ),
                           ),
                         ),
                     ]),

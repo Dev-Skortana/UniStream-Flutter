@@ -18,6 +18,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   flutter::DartProject project(L"data");
+  // Impeller (moteur de rendu par défaut sur Windows depuis Flutter 3.47) :
+  // la vue Flutter est décalée par rapport à la fenêtre (bande en bas et à
+  // droite où l'on voit ce qui est derrière, contenu coupé). Sans Impeller
+  // (essai du 12/12 avec --no-enable-impeller), plus rien. À retirer quand
+  // Flutter aura corrigé : l'option sera supprimée à terme.
+  project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
