@@ -58,9 +58,9 @@ class ConvertisseurAjout {
   /// Cette version précise est-elle déjà dans la bibliothèque ?
   static bool possedee(VersionTrouvee v, EtatBibliotheque b) => b.cles.contains(v.cle) || b.titres.contains(v.titre);
 
-  /// L'œuvre a-t-elle au moins une version dans la bibliothèque ?
+  /// L'œuvre a-t-elle au moins une version dans la bibliothèque ? (une carte peut réunir plusieurs œuvres)
   static bool dansBibliotheque(GroupeOeuvre g, EtatBibliotheque b) =>
-      b.oeuvres.contains(g.idOeuvre) || g.versions.any((v) => possedee(v, b));
+      g.versions.any((v) => b.oeuvres.contains(v.idOeuvre) || possedee(v, b));
 
   static bool _passe(VersionTrouvee v, String famille, FiltresAjout f) {
     final langueOk = f.langues.isEmpty || v.langues.isEmpty || v.langues.any(f.langues.contains);
@@ -71,18 +71,12 @@ class ConvertisseurAjout {
     return langueOk && familleOk && categorieOk;
   }
 
-  /// (à ajouter, dans ma bibliothèque) après filtrage. Une œuvre sans version restante disparaît.
-  static (List<GroupeOeuvre>, List<GroupeOeuvre>) repartir(
-      List<GroupeOeuvre> groupes, EtatBibliotheque b, FiltresAjout f) {
-    final aAjouter = <GroupeOeuvre>[], presentes = <GroupeOeuvre>[];
-    for (final g in groupes) {
-      final versions = g.versions.where((v) => _passe(v, g.famille, f)).toList();
-      if (versions.isEmpty) continue;
-      final filtre = GroupeOeuvre(g.idOeuvre, g.titreOeuvre, g.famille, versions);
-      (dansBibliotheque(g, b) ? presentes : aAjouter).add(filtre);
-    }
-    return (aAjouter, presentes);
-  }
+  /// Les versions qui passent les filtres. Une œuvre sans version restante disparaît.
+  static List<GroupeOeuvre> filtrer(List<GroupeOeuvre> groupes, FiltresAjout f) => [
+        for (final g in groupes)
+          if (g.versions.where((v) => _passe(v, g.famille, f)).toList() case final versions when versions.isNotEmpty)
+            g.copier(versions: versions)
+      ];
 
   /// (type complet, déduit avec certitude ?) — la famille vient de l'œuvre, la catégorie de la fiche.
   /// Catégorie inconnue : plusieurs saisons ou plusieurs épisodes ⇒ série ; sinon série par défaut, à vérifier.

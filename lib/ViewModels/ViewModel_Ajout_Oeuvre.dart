@@ -8,16 +8,28 @@ import 'package:unistream/Services/Databases/Ajout_Oeuvre_Manager.dart';
 import 'package:unistream/Services/Databases/Oeuvre_Lien_Manager.dart';
 import 'package:unistream/Services/Features/Ajout_Oeuvre/Convertisseur_Ajout.dart';
 import 'package:unistream/Services/Features/Download_Picture/Picture_Downloader.dart';
+import 'package:unistream/Services/Features/Recherche/Presentation_Recherche.dart';
+import 'package:unistream/Services/Features/Recherche/Regle_Saisie.dart';
+import 'package:unistream/Services/Features/Recherche/Source_Recherche.dart';
 import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
+import 'package:unistream/ViewModels/ViewModel_Recherche_Sites.dart';
 
-/// ViewModel de l'écran « Ajouter depuis le serveur » : rechercher → choisir une version → vérifier → ajouter.
+/// ViewModel de l'écran « Ajouter » : rechercher → choisir une version → vérifier → ajouter.
 ///
-/// Une seule SOURCE (les groupes renvoyés par le serveur) ; les deux onglets et les filtres en sont DÉRIVÉS
-/// (getter `onglets`), jamais stockés : après un ajout, il suffit de rafraîchir l'état de la bibliothèque.
+/// Deux SOURCES, une seule liste : les groupes de l'index ([groupes]) et la recherche sur les sites ([sites]).
+/// La liste affichée en est DÉRIVÉE (getter [resultats]), jamais stockée : une fiche qui arrive, un filtre ou un
+/// ajout ne demandent aucune mise à jour à la main.
+///
+/// Frappe et validation (règle du 15/12) : taper cherche dans l'index seulement ; VALIDER ([valider]) cherche
+/// aussi sur les sites si l'index est pauvre. Tant qu'une recherche sur les sites est affichée, taper ne change
+/// plus rien à l'écran : c'est la validation suivante qui décide.
 class ViewmodelAjoutOeuvre {
   final ApiUnistream _api;
   final AjoutOeuvreManager _bibliotheque;
   final OeuvreLienManager _liens;
+
+  /// La recherche sur les sites (progression, fiches trouvées, « Réessayer »).
+  final ViewmodelRechercheSites sites;
 
   final ValueNotifier<bool> occupe = ValueNotifier(false); // lecture de fiche / ajout : bloque les actions
   final ValueNotifier<bool> chercheEnCours = ValueNotifier(false); // recherche : ne bloque PAS la saisie
@@ -33,16 +45,24 @@ class ViewmodelAjoutOeuvre {
   /// on peut le relier à cette fiche au lieu de l'ajouter (doublon de titre refusé).
   final ValueNotifier<bool> peutRelier = ValueNotifier(false);
 
+  /// clé de fiche → langues apprises en lisant la fiche : affichées dans la liste au retour de l'aperçu.
+  final ValueNotifier<Map<String, List<String>>> languesApprises = ValueNotifier(const {});
+
   Timer? _attente;
   int _requete = 0; // numéro de la dernière requête lancée : une réponse plus ancienne est ignorée
   List<GroupeOeuvre>? _nouveautes;
 
   static const delaiSaisie = Duration(milliseconds: 300);
 
-  ViewmodelAjoutOeuvre._create(this._api, this._bibliotheque, this._liens);
+  ViewmodelAjoutOeuvre._create(this._api, this._bibliotheque, this._liens, this.sites);
+
+  /// Sans base ni nouveautés : la recherche seule, avec un serveur et une source simulés.
+  @visibleForTesting
+  ViewmodelAjoutOeuvre.pourLesTests(ApiUnistream api, ViewmodelRechercheSites sites)
+      : this._create(api, AjoutOeuvreManager(), OeuvreLienManager(), sites);
 
   static Future<ViewmodelAjoutOeuvre> create() async {
-    final vm = ViewmodelAjoutOeuvre._create(ApiUnistream(), AjoutOeuvreManager(), OeuvreLienManager());
+    final vm = ViewmodelAjoutOeuvre._create(ApiUnistream(), AjoutOeuvreManager(), OeuvreLienManager(), ViewmodelRechercheSites());
     vm.bibliotheque.value = await vm._bibliotheque.etatBibliotheque();
     unawaited(vm._afficherNouveautes()); // l'écran s'ouvre sans attendre le réseau
     return vm;
@@ -52,10 +72,37 @@ class ViewmodelAjoutOeuvre {
 
   static const typesProposes = EnumerationFulltypeVideo.values;
 
-  /// (à ajouter, dans ma bibliothèque), filtres appliqués.
-  (List<GroupeOeuvre>, List<GroupeOeuvre>) get onglets =>
-      ConvertisseurAjout.repartir(groupes.value, bibliotheque.value, filtres.value);
+  /// La liste affichée : œuvres trouvées sur les sites, puis index, filtres appliqués.
+  List<GroupeOeuvre> get resultats {
+    final tous = PresentationRecherche.fusionner(groupes.value, sites.etat.value);
+    final apprises = languesApprises.value;
+    return ConvertisseurAjout.filtrer([
+      for (final g in tous)
+        g.copier(versions: [
+          for (final v in g.versions) apprises.containsKey(v.cle) ? v.avecLangues(apprises[v.cle]!) : v
+        ])
+    ], filtres.value);
+  }
 
+  /// Meilleur score de l'index pour la saisie affichée ; null : aucun résultat.
+  int? get meilleurScoreIndex {
+    final s = groupes.value.map((g) => g.meilleurScore);
+    return s.isEmpty ? null : s.reduce((a, b) => a > b ? a : b);
+  }
+
+  /// Saisie dont les résultats de l'index sont affichés ; null : nouveautés.
+  final ValueNotifier<String?> saisieIndex = ValueNotifier(null);
+
+  /// « Pas ce que tu cherches ? Chercher sur les sites » : quand l'index a répondu et qu'aucune recherche sur
+  /// les sites n'est affichée.
+  bool get proposerSites =>
+      DisponibiliteRecherche.disponible.value &&
+      saisieIndex.value != null &&
+      sites.saisieValidee.value == null &&
+      !chercheEnCours.value &&
+      erreur.value == null;
+
+  bool dansBibliotheque(GroupeOeuvre g) => ConvertisseurAjout.dansBibliotheque(g, bibliotheque.value);
   bool possedee(VersionTrouvee v) => ConvertisseurAjout.possedee(v, bibliotheque.value);
   String? titreTrouve(GroupeOeuvre g) => ConvertisseurAjout.titreTrouve(g);
   String libelleVersion(VersionTrouvee v, GroupeOeuvre g) => ConvertisseurAjout.libelleVersion(v, g.versions);
@@ -71,20 +118,47 @@ class ViewmodelAjoutOeuvre {
     _attente?.cancel();
     final q = texte.trim();
     if (q.isEmpty) {
+      sites.effacer();
       _requete++; // annule une recherche en vol
       chercheEnCours.value = false;
       unawaited(_afficherNouveautes());
-    } else if (q.length >= 2) {
+    } else if (sites.saisieValidee.value == null && q.length >= 2) {
       _attente = Timer(delaiSaisie, () => rechercher(q));
     }
   }
 
-  /// Recherche immédiate (touche Entrée, bouton loupe).
-  Future<void> rechercher(String texte) async {
+  /// À la validation (touche Entrée, « Valider pour chercher … ») : l'index d'abord, puis les sites si l'index
+  /// est pauvre et que le serveur sait faire. Même saisie revalidée : rien ne repart, aucun quota consommé.
+  Future<void> valider(String texte) async {
     _attente?.cancel();
     final q = texte.trim();
-    if (q.length < 2) return;
-    await _charger(() async {
+    if (q.isEmpty) return saisir('');
+    final affichee = sites.saisieValidee.value;
+    if (affichee != null) {
+      if (RegleSaisie.decider(saisieValidee: affichee, saisie: q) == DecisionSaisie.garder) {
+        await sites.chercher(q); // ne relance que si l'utilisateur l'avait annulée
+        return;
+      }
+      sites.effacer();
+    }
+    if (!await rechercher(q)) return;
+    if (DisponibiliteRecherche.disponible.value && RegleSaisie.chercherSurSites(meilleurScoreIndex)) {
+      await sites.chercher(q);
+    }
+  }
+
+  /// Le lien « Chercher sur les sites » : sur la saisie dont les résultats sont affichés.
+  Future<void> chercherSurLesSites() async {
+    final q = saisieIndex.value;
+    if (q != null) await sites.chercher(q);
+  }
+
+  /// Recherche dans l'index. Rend true si ses résultats sont affichés (false : erreur, ou requête dépassée).
+  Future<bool> rechercher(String texte) async {
+    _attente?.cancel();
+    final q = texte.trim();
+    if (q.length < 2) return false;
+    return _charger(q, () async {
       final r = await _api.rechercher(q);
       // le serveur coupe au-delà de 200 versions : ce sont les correspondances les plus faibles qui manquent
       final coupe = r.total > r.resultats.length;
@@ -98,11 +172,12 @@ class ViewmodelAjoutOeuvre {
   Future<void> _afficherNouveautes() async {
     if (_nouveautes != null) {
       _requete++;
+      saisieIndex.value = null;
       intitule.value = 'Nouveautés des 7 derniers jours';
       groupes.value = _nouveautes!;
       return;
     }
-    await _charger(() async {
+    await _charger(null, () async {
       _nouveautes = ConvertisseurAjout.regrouper(_versions(await _api.nouveautes()), trier: false);
       return (_nouveautes!, 'Nouveautés des 7 derniers jours');
     });
@@ -113,16 +188,18 @@ class ViewmodelAjoutOeuvre {
 
   /// Réponses hors d'ordre : « nar » peut revenir APRÈS « naruto ». Seule la dernière requête lancée s'affiche.
   /// La requête rend (groupes, intitulé) ensemble : rien n'est partagé entre deux requêtes en vol.
-  Future<void> _charger(Future<(List<GroupeOeuvre>, String)> Function() requete) async {
+  Future<bool> _charger(String? saisie, Future<(List<GroupeOeuvre>, String)> Function() requete) async {
     final numero = ++_requete;
     chercheEnCours.value = true;
     erreur.value = null;
     try {
       final (r, libelle) = await requete();
-      if (numero != _requete) return;
+      if (numero != _requete) return false;
       apercu.value = null;
       intitule.value = libelle;
       groupes.value = r;
+      saisieIndex.value = saisie;
+      return true;
     } on ApiUnistreamException catch (e) {
       if (numero == _requete) erreur.value = e.message;
     } catch (e) {
@@ -130,6 +207,7 @@ class ViewmodelAjoutOeuvre {
     } finally {
       if (numero == _requete) chercheEnCours.value = false;
     }
+    return false;
   }
 
   // ─── Choix, aperçu, ajout ─────────────────────────────────────────────
@@ -159,13 +237,7 @@ class ViewmodelAjoutOeuvre {
       apercu.value = a;
       // la langue apprise s'affiche aussi dans la liste, au retour
       if (a.version.langues.isNotEmpty && v.langues.isEmpty) {
-        final nouveautesAffichees = identical(groupes.value, _nouveautes);
-        groupes.value = [
-          for (final g in groupes.value)
-            GroupeOeuvre(g.idOeuvre, g.titreOeuvre, g.famille,
-                [for (final x in g.versions) x.cle == v.cle ? a.version : x])
-        ];
-        if (nouveautesAffichees) _nouveautes = groupes.value;
+        languesApprises.value = {...languesApprises.value, v.cle: a.version.langues};
       }
     });
   }
@@ -235,7 +307,7 @@ class ViewmodelAjoutOeuvre {
       }
       // relié tout de suite : la synchronisation suivra cette version-là
       await _liens.lierManuellement(titre: a.titre, idOeuvre: a.version.idOeuvre, cleFiche: a.version.cle);
-      bibliotheque.value = await _bibliotheque.etatBibliotheque(); // l'œuvre passe dans l'onglet 2
+      bibliotheque.value = await _bibliotheque.etatBibliotheque(); // l'œuvre reçoit son étiquette « dans ta bibliothèque »
       apercu.value = null;
       message.value = '« ${a.titre} » ajouté'
           '${a.estSerie ? ' (${a.episodesParSaison.length} saison(s), ${a.nbEpisodes} épisode(s))' : ''}'
@@ -245,7 +317,12 @@ class ViewmodelAjoutOeuvre {
 
   void dispose() {
     _attente?.cancel();
-    for (final n in [occupe, chercheEnCours, etape, erreur, message, intitule, groupes, bibliotheque, filtres, apercu, peutRelier]) {
+    _requete++; // une réponse encore en vol ne doit plus toucher un ViewModel fermé
+    sites.dispose(); // ferme la connexion : le serveur ne lance plus de requête vers les sites
+    for (final n in [
+      occupe, chercheEnCours, etape, erreur, message, intitule, groupes, bibliotheque, filtres, apercu, peutRelier,
+      languesApprises, saisieIndex,
+    ]) {
       n.dispose();
     }
   }

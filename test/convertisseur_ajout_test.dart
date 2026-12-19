@@ -97,7 +97,7 @@ void main() {
     expect(g.firstWhere((x) => x.idOeuvre == 2).versions.first.site, 'Anime-sama'); // tri par site
   });
 
-  group('onglets et filtres', () {
+  group('liste et filtres', () {
     VersionTrouvee v(int oeuvre, String cle, List<String> langues, {String famille = 'Anime', String titre = 'X'}) =>
         VersionTrouvee.depuisJson({
           'cle': cle, 'id_site': 's', 'site': 'S', 'url_fiche': 'u', 'titre': titre, 'titre_oeuvre': 'Œ$oeuvre',
@@ -111,27 +111,26 @@ void main() {
     ]);
     const bib = EtatBibliotheque(titres: {'Lazarus (VF)'}); // œuvre 1 présente par son titre (pas encore reliée)
 
-    test('une œuvre dont j\'ai une version va dans « Dans ma bibliothèque », avec ses autres versions', () {
-      final (aAjouter, presentes) = ConvertisseurAjout.repartir(groupes, bib, const FiltresAjout());
-      expect(aAjouter.map((g) => g.idOeuvre), [2, 3]);
-      expect(presentes.single.versions.length, 2);
-      expect(ConvertisseurAjout.possedee(presentes.single.versions.firstWhere((x) => x.cle == 'b|vo'), bib), isFalse);
+    List<GroupeOeuvre> filtrer(List<GroupeOeuvre> g, FiltresAjout f) => ConvertisseurAjout.filtrer(g, f);
+
+    test('une seule liste : l\'œuvre dont j\'ai une version y reste, avec ses autres versions', () {
+      final tous = filtrer(groupes, const FiltresAjout());
+      expect(tous.map((g) => g.idOeuvre), [1, 2, 3]);
+      expect([for (final g in tous) ConvertisseurAjout.dansBibliotheque(g, bib)], [true, false, false]);
+      final vo = tous.first.versions.firstWhere((x) => x.cle == 'b|vo');
+      expect(ConvertisseurAjout.possedee(vo, bib), isFalse, reason: 'cette version-là reste à ajouter');
     });
 
     test('un lien Oeuvres_Liens suffit, même si le titre diffère', () {
-      final (aAjouter, presentes) =
-          ConvertisseurAjout.repartir(groupes, const EtatBibliotheque(oeuvres: {2}), const FiltresAjout());
-      expect(presentes.map((g) => g.idOeuvre), [2]);
-      expect(aAjouter.length, 2);
+      const b = EtatBibliotheque(oeuvres: {2});
+      expect([for (final g in groupes) if (ConvertisseurAjout.dansBibliotheque(g, b)) g.idOeuvre], [2]);
     });
 
     test('une langue inconnue n\'est jamais exclue ; famille vide = live action', () {
-      final (aAjouter, _) = ConvertisseurAjout.repartir(
-          groupes, const EtatBibliotheque(), const FiltresAjout(langues: {'vf'}, familles: {'Anime'}));
+      final anime = filtrer(groupes, const FiltresAjout(langues: {'vf'}, familles: {'Anime'}));
       // œuvre 1 : seule sa version VF reste ; œuvre 2 (VOSTFR, Drama) exclue ; œuvre 3 (live action) exclue
-      expect({for (final g in aAjouter) g.idOeuvre: g.versions.length}, {1: 1});
-      final (live, _) = ConvertisseurAjout.repartir(
-          groupes, const EtatBibliotheque(), const FiltresAjout(familles: {familleLiveAction}));
+      expect({for (final g in anime) g.idOeuvre: g.versions.length}, {1: 1});
+      final live = filtrer(groupes, const FiltresAjout(familles: {familleLiveAction}));
       expect(live.map((g) => g.idOeuvre), [3]);
       expect(familleAffichee(''), 'Live action');
     });
@@ -142,19 +141,13 @@ void main() {
             'famille': '', 'categorie': categorie, 'langues': [],
           });
       final g = ConvertisseurAjout.regrouper([c(1, 'Film'), c(2, 'Serie'), c(3, null), c(4, 'Autre')]);
-      final (films, _) = ConvertisseurAjout.repartir(
-          g, const EtatBibliotheque(), const FiltresAjout(categories: {'Film'}));
-      expect(films.map((x) => x.idOeuvre).toSet(), {1, 3, 4});
-      final (lesDeux, _) = ConvertisseurAjout.repartir(
-          g, const EtatBibliotheque(), const FiltresAjout(categories: {'Film', 'Serie'}));
-      expect(lesDeux.length, 4);
+      expect(filtrer(g, const FiltresAjout(categories: {'Film'})).map((x) => x.idOeuvre).toSet(), {1, 3, 4});
+      expect(filtrer(g, const FiltresAjout(categories: {'Film', 'Serie'})).length, 4);
     });
 
     test('langues du serveur en majuscules : le filtre VF les trouve', () {
       final g = ConvertisseurAjout.regrouper([v(5, 'e', ['VF'])]);
-      final (aAjouter, _) =
-          ConvertisseurAjout.repartir(g, const EtatBibliotheque(), const FiltresAjout(langues: {'vf'}));
-      expect(aAjouter.single.versions.single.libelleLangues, 'VF');
+      expect(filtrer(g, const FiltresAjout(langues: {'vf'})).single.versions.single.libelleLangues, 'VF');
     });
 
     test('groupe partiel seulement si toutes ses versions le sont', () {
