@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:unistream/Views/Templates/Bouton_Theme.dart';
+import 'package:unistream/Views/Templates/Rangee_Puces.dart';
+import 'package:unistream/Views/Templates/Saisie_Tv.dart';
 import 'package:gathering_datas_videos_from_web/gathering_datas_videos_from_web.dart';
 import 'package:unistream/Models/Ajout_Oeuvre.dart';
 import 'package:unistream/ViewModels/ViewModel_Ajout_Oeuvre.dart';
@@ -7,7 +9,10 @@ import 'package:unistream/ViewModels/ViewModel_Ajout_Oeuvre.dart';
 /// Écran « Ajouter depuis le serveur » : rechercher une œuvre dans l'index, choisir la version (site, VF/VOSTFR),
 /// vérifier ce qui sera ajouté, puis l'ajouter. Toute la logique est dans ViewmodelAjoutOeuvre.
 class ViewAjoutOeuvre extends StatefulWidget {
-  const ViewAjoutOeuvre({super.key});
+  /// Recherche lancée à l'ouverture (bouton « Ajouter » de l'assistant) ; l'utilisateur choisit
+  /// ensuite la version et confirme, comme d'habitude.
+  final String? rechercheInitiale;
+  const ViewAjoutOeuvre({super.key, this.rechercheInitiale});
 
   @override
   State<ViewAjoutOeuvre> createState() => ViewAjoutOeuvreState();
@@ -37,6 +42,11 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
     _viewmodel.then((vm) {
       _vm = vm;
       vm.message.addListener(() => _afficherMessage(vm));
+      final q = widget.rechercheInitiale?.trim();
+      if (q != null && q.isNotEmpty) {
+        _recherche.text = q;
+        vm.rechercher(q);
+      }
     });
   }
 
@@ -60,7 +70,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Ajouter depuis le serveur · v4.5'),
+        title: const Text('Ajouter depuis le serveur · v4.6'),
         actions: const [BoutonTheme()],
       ), // marqueur de version
       body: FutureBuilder<ViewmodelAjoutOeuvre>(
@@ -76,7 +86,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
           return ListenableBuilder(
             listenable: Listenable.merge([
               vm.occupe, vm.chercheEnCours, vm.etape, vm.erreur, vm.intitule, vm.groupes, vm.bibliotheque,
-              vm.filtres, vm.apercu,
+              vm.filtres, vm.apercu, vm.peutRelier,
               _recherche, // bouton « effacer » : visible dès qu'il y a du texte
             ]),
             builder: (context, _) => _contenu(context, vm),
@@ -106,7 +116,15 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
               subtitle: Text('Ajoute UNISTREAM_API_URL et UNISTREAM_API_CLE dans config.json'),
             ),
           // la saisie n'est jamais bloquée par une recherche en cours (seulement par une lecture ou un ajout)
-          TextField(
+          SaisieTv(
+            controleur: _recherche,
+            titre: 'Titre à chercher',
+            libelleValider: 'Chercher',
+            actif: !occupe,
+            onChanged: vm.saisir,
+            onValider: vm.rechercher,
+            rayon: BorderRadius.circular(4),
+            champ: TextField(
             controller: _recherche,
             enabled: !occupe,
             textInputAction: TextInputAction.search,
@@ -127,10 +145,12 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
                       }),
             ),
           ),
-          const SizedBox(height: 8),
-          _filtres(vm, occupe),
+          ),
         ]),
       ),
+      const SizedBox(height: 4),
+      // bord à bord, comme dans la Bibliothèque : la rangée défile sous les marges
+      _filtres(vm, occupe),
       SizedBox(height: 4, child: vm.chercheEnCours.value ? const LinearProgressIndicator() : null),
       if (vm.erreur.value != null)
         ListTile(
@@ -162,19 +182,35 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
     ]);
   }
 
-  /// Deux filtres seulement, sur des données fiables : la langue et la famille.
-  /// (La catégorie Film/Série est souvent inconnue avant lecture de la fiche : la filtrer cacherait des films.)
+  /// Langue │ format │ famille, sur une rangée qui défile, comme dans la
+  /// Bibliothèque. Dès qu'un filtre est actif, « n filtres ✕ » s'affiche en
+  /// tête : visible même si les puces cochées sont hors de l'écran.
+  /// Une langue ou une catégorie inconnue reste affichée (voir FiltresAjout).
   Widget _filtres(ViewmodelAjoutOeuvre vm, bool occupe) {
     final f = vm.filtres.value;
+    final int n = f.langues.length + f.categories.length + f.familles.length;
     Widget puce(String libelle, bool choisi, VoidCallback action) => FilterChip(
-        label: Text(libelle), selected: choisi, visualDensity: VisualDensity.compact, onSelected: occupe ? null : (_) => action());
-    return Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        label: Text(libelle), selected: choisi, onSelected: occupe ? null : (_) => action());
+    return RangeePuces(children: [
+      if (n > 0)
+        InputChip(
+          label: Text(n == 1 ? '1 filtre' : '$n filtres'),
+          onDeleted: occupe ? null : vm.effacerFiltres,
+          deleteButtonTooltipMessage: 'Retirer les filtres',
+          shape: const StadiumBorder(),
+          backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+          side: BorderSide.none,
+        ),
       puce('VF', f.langues.contains('vf'), () => vm.basculerLangue('vf')),
       puce('VOSTFR', f.langues.contains('vostfr'), () => vm.basculerLangue('vostfr')),
-      const SizedBox(width: 8),
+      const SeparateurPuces(),
+      puce('Séries', f.categories.contains('Serie'), () => vm.basculerCategorie('Serie')),
+      puce('Films', f.categories.contains('Film'), () => vm.basculerCategorie('Film')),
+      const SeparateurPuces(),
       puce('Anime', f.familles.contains('Anime'), () => vm.basculerFamille('Anime')),
       puce('Drama', f.familles.contains('Drama'), () => vm.basculerFamille('Drama')),
-      if (f.actifs) TextButton(onPressed: occupe ? null : vm.effacerFiltres, child: const Text('Effacer')),
+      puce(familleLiveAction, f.familles.contains(familleLiveAction),
+          () => vm.basculerFamille(familleLiveAction)),
     ]);
   }
 
@@ -232,17 +268,28 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(g.titreOeuvre, style: Theme.of(context).textTheme.titleSmall),
-            Text(g.famille.isEmpty ? 'famille ?' : g.famille, style: Theme.of(context).textTheme.bodySmall),
+            if (vm.titreTrouve(g) case final trouve?)
+              Text('trouvé : $trouve',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(fontStyle: FontStyle.italic)),
+            Text(libelleFamille(g.famille, g.nature), style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 4),
             Wrap(spacing: 6, runSpacing: 4, children: [
               for (final v in g.versions)
-                vm.possedee(v)
+                // présente par son titre mais œuvre non reliée : la puce s'ouvre pour proposer « Relier »
+                vm.possedee(v) && !vm.bibliotheque.value.oeuvres.contains(g.idOeuvre)
+                    ? ActionChip(
+                        avatar: const Icon(Icons.link_off, size: 16),
+                        label: Text(vm.libelleVersion(v, g)),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: '${v.titre} : dans la bibliothèque, pas relié au serveur',
+                        onPressed: occupe ? null : () => vm.choisir(v))
+                    : vm.possedee(v)
                     ? Chip(
                         avatar: const Icon(Icons.check, size: 16),
-                        label: Text('${v.libelleLangues} · ${v.site}'),
+                        label: Text(vm.libelleVersion(v, g)),
                         visualDensity: VisualDensity.compact)
                     : ActionChip(
-                        label: Text('${v.libelleLangues} · ${v.site}'),
+                        label: Text(vm.libelleVersion(v, g)),
                         visualDensity: VisualDensity.compact,
                         tooltip: v.titre,
                         onPressed: occupe ? null : () => vm.choisir(v)),
@@ -294,13 +341,35 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
         ),
       ]),
       const SizedBox(height: 12),
-      TextField(
-        controller: _titre,
-        enabled: !occupe,
-        onSubmitted: vm.changerTitre,
-        decoration: const InputDecoration(labelText: 'Titre dans la bibliothèque', border: OutlineInputBorder()),
+      SaisieTv(
+        controleur: _titre,
+        titre: 'Titre dans la bibliothèque',
+        actif: !occupe,
+        onValider: vm.changerTitre,
+        rayon: BorderRadius.circular(4),
+        champ: TextField(
+          controller: _titre,
+          enabled: !occupe,
+          onSubmitted: vm.changerTitre,
+          decoration: const InputDecoration(labelText: 'Titre dans la bibliothèque', border: OutlineInputBorder()),
+        ),
       ),
-      if (a.dejaPresent)
+      if (a.dejaPresent && vm.peutRelier.value) ...[
+        ListTile(
+          dense: true,
+          leading: const Icon(Icons.link_off, color: Colors.orange),
+          title: Text('« ${a.titre} » est déjà dans ta bibliothèque, mais relié à aucune œuvre du serveur : '
+              'pas de liens de lecture sur PC ni sur TV. Relie-le à cette fiche plutôt que de l\'ajouter.'),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: occupe ? null : vm.relier,
+            icon: const Icon(Icons.link),
+            label: Text('Relier mon « ${a.titre} » à cette fiche'),
+          ),
+        ),
+      ] else if (a.dejaPresent)
         const ListTile(
           dense: true,
           leading: Icon(Icons.warning_amber, color: Colors.orange),

@@ -6,6 +6,7 @@ import 'package:unistream/Services/Features/Historique/Suivi_Visionnage.dart';
 import 'package:unistream/Services/Features/Lecture/Navigation_Lecture.dart';
 import 'package:unistream/Services/Features/Lecture/Preparation_Lecture.dart';
 import 'package:unistream/Services/Features/Link_Watch_Video/Result_Link_Watch_Of_Video.dart';
+import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
 
 enum EtatRecherche { enCours, resultats, aucun }
@@ -41,6 +42,10 @@ class ViewmodelLecture {
   /// Délai pour savoir si le serveur est là : court, pour que le secours du
   /// téléphone démarre vite hors du réseau local.
   static const delaiSante = Duration(seconds: 3);
+
+  /// Pourquoi le serveur n'a pas fourni de source (dernière recherche) :
+  /// affiché tel quel là où la recherche sur l'appareil n'existe pas (PC).
+  String? _raisonServeur;
 
   /// Site utilisé la dernière fois pour cette œuvre (historique).
   String? derniereSource;
@@ -81,9 +86,17 @@ class ViewmodelLecture {
 
   bool estVu((int, int) ep) => suivi.value?.vus.contains(ep) ?? false;
 
-  bool estDerniereSource(SourceLecture s) =>
-      derniereSource != null &&
-      s.site.toLowerCase() == derniereSource!.trim().toLowerCase();
+  /// Tuile de la dernière source utilisée (-1 : aucune). Calculée une fois
+  /// par recherche : une seule tuile porte « Dernière utilisée ».
+  int indexDerniere = -1;
+
+  bool estDerniereSource(int index) => index == indexDerniere;
+
+  void _afficherSources(List<SourceLecture> trouvees) {
+    indexDerniere = NavigationLecture.indexDerniere(trouvees, derniereSource);
+    sources.value = trouvees;
+    choisie.value = indexDerniere < 0 ? 0 : indexDerniere;
+  }
 
   Future<void> demarrer() async {
     try {
@@ -97,16 +110,26 @@ class ViewmodelLecture {
 
   /// Le serveur d'abord (œuvre reliée par la Synchronisation, serveur
   /// joignable), sinon la recherche du téléphone. Rien ne casse sans le Pi.
+  /// Sur PC, pas de recherche sur l'appareil : le serveur seul, et la raison
+  /// s'il n'a rien donné.
   Future<void> chercher() async {
     final generation = ++_generation;
     etat.value = EtatRecherche.enCours;
     erreur.value = null;
     sources.value = const [];
+    indexDerniere = -1;
     sansLien.value = const [];
     provenance.value = null;
     final e = episode.value;
     if (await _chercherSurLeServeur(generation, e)) return;
     if (generation != _generation) return;
+    if (!CapacitesPlateforme.rechercheAppareil) {
+      debugPrint("[Lecture] pas de recherche sur cet appareil : ${_raisonServeur ?? '?'}");
+      erreur.value = "Sur cet appareil, les liens viennent uniquement du serveur : "
+          "${_raisonServeur ?? 'aucune source trouvée'}.";
+      etat.value = EtatRecherche.aucun;
+      return;
+    }
     try {
       final resultats = await ResultLinkWatchOfVideo().getManyResultLinkWatchOfVideo({
         "titre_video": oeuvre.titre,
@@ -115,9 +138,8 @@ class ViewmodelLecture {
       });
       if (generation != _generation) return;
       final trouvees = NavigationLecture.sources(resultats);
-      sources.value = trouvees;
+      _afficherSources(trouvees);
       provenance.value = ProvenanceSources.telephone;
-      choisie.value = NavigationLecture.sourceParDefaut(trouvees, derniereSource);
       etat.value = trouvees.isEmpty ? EtatRecherche.aucun : EtatRecherche.resultats;
     } catch (err) {
       if (generation != _generation) return;
@@ -129,13 +151,33 @@ class ViewmodelLecture {
 
   /// true si le serveur a fourni au moins une source (la recherche s'arrête là).
   Future<bool> _chercherSurLeServeur(int generation, (int, int)? e) async {
-    if (!ApiUnistreamConfig.configuree || _serveurJoignable == false) return false;
+    _raisonServeur = null;
+    if (!ApiUnistreamConfig.configuree) {
+      _raisonServeur = "serveur non configuré (config.json)";
+      debugPrint("[Lecture] serveur non configuré : recherche sur le téléphone");
+      return false;
+    }
+    if (_serveurJoignable == false) {
+      _raisonServeur = "serveur injoignable";
+      debugPrint("[Lecture] serveur injoignable (déjà constaté) : recherche sur le téléphone");
+      return false;
+    }
     try {
       final lien = await OeuvreLienManager().lienServeur(oeuvre.titre);
-      if (lien == null) return false; // titre non relié : secours du téléphone
+      if (lien == null) {
+        _raisonServeur = "« ${oeuvre.titre} » n'est pas relié au serveur (écran Synchronisation)";
+        debugPrint("[Lecture] « ${oeuvre.titre} » non relié au serveur : recherche sur le téléphone");
+        return false;
+      }
       final api = ApiUnistream();
       _serveurJoignable ??= await api.sante(delai: delaiSante);
-      if (_serveurJoignable != true || generation != _generation) return false;
+      if (_serveurJoignable != true || generation != _generation) {
+        _raisonServeur = "serveur injoignable";
+        if (_serveurJoignable != true) {
+          debugPrint("[Lecture] serveur injoignable : recherche sur le téléphone");
+        }
+        return false;
+      }
       final reponse = await api.liens(lien.idOeuvre,
           saison: estSerie && e != null ? e.$1 : 0,
           episode: estSerie && e != null ? e.$2 : 0,
@@ -145,21 +187,47 @@ class ViewmodelLecture {
       if (trouvees.isEmpty) {
         // L'index ne connaît pas l'épisode sur ses sites : le téléphone essaie
         // les siens (ils ne sont pas tous indexés).
+        _raisonServeur = sites.isEmpty
+            ? "aucun site du serveur n'a cet épisode"
+            : "aucun lien (${sites.map((s) => s.libelle).join(', ')})";
         debugPrint("[Lecture] serveur : aucune source (${sites.map((s) => s.libelle).join(', ')})");
         return false;
       }
-      sources.value = trouvees;
+      _afficherSources(trouvees);
       sansLien.value = sites;
       provenance.value = ProvenanceSources.serveur;
-      choisie.value = NavigationLecture.sourceParDefaut(trouvees, derniereSource);
       etat.value = EtatRecherche.resultats;
       return true;
     } on ApiUnistreamException catch (err) {
+      _raisonServeur = "serveur indisponible ($err)";
       debugPrint("[Lecture] serveur indisponible, recherche sur le téléphone : $err");
       return false;
     } catch (err) {
+      _raisonServeur = "réponse du serveur inexploitable";
       debugPrint("[Lecture] réponse du serveur inexploitable : $err");
       return false;
+    }
+  }
+
+  (int, int)? _precharge;
+
+  /// Demande au serveur, en arrière-plan, les liens de l'épisode suivant :
+  /// son cache (72 h) est prêt quand « À suivre » ou › est touché. Par le
+  /// serveur seulement (la recherche du téléphone, lourde, n'est pas lancée
+  /// d'avance), et une fois par épisode.
+  Future<void> prechargerSuivant() async {
+    final s = suivant;
+    if (s == null || !estSerie || !ApiUnistreamConfig.configuree) return;
+    if (_serveurJoignable != true || _precharge == s) return;
+    _precharge = s;
+    try {
+      final lien = await OeuvreLienManager().lienServeur(oeuvre.titre);
+      if (lien == null) return;
+      await ApiUnistream().liens(lien.idOeuvre,
+          saison: s.$1, episode: s.$2, cleReference: lien.cleFiche);
+      debugPrint("[Lecture] épisode suivant préchargé : S${s.$1}·É${s.$2}");
+    } catch (e) {
+      debugPrint("[Lecture] préchargement impossible : $e");
     }
   }
 
@@ -179,6 +247,14 @@ class ViewmodelLecture {
     episode.value = nouvel;
     onglet.value = OngletLecture.sources;
     chercher();
+  }
+
+  /// Passe à [nouvel] épisode et attend la fin de la recherche (écran de
+  /// lecture : ‹ › enchaîne sans repasser par la feuille).
+  Future<void> allerA((int, int) nouvel) async {
+    episode.value = nouvel;
+    onglet.value = OngletLecture.sources;
+    await chercher();
   }
 
   /// Prépare la lecture sur la source [index] et l'enregistre dans
@@ -201,6 +277,7 @@ class ViewmodelLecture {
         site: source.site,
       );
       derniereSource = source.site;
+      indexDerniere = index;
       await _lireSuivi();
     } catch (err) {
       // L'historique ne doit jamais empêcher de regarder.

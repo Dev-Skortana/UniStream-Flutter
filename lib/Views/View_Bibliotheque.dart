@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:unistream/Views/Templates/Rangee_Puces.dart';
 import 'package:unistream/Services/Features/Bibliotheque/Filtre_Bibliotheque.dart';
 import 'package:unistream/Services/Features/Historique/Suivi_Visionnage.dart';
 import 'package:unistream/ViewModels/ViewModel_Bibliotheque.dart';
 import 'package:unistream/Views/Templates/Affiche_Teintee.dart';
+import 'package:unistream/Views/Templates/Carte_Focus.dart';
+import 'package:unistream/Views/Templates/Entree_Assistant.dart';
+import 'package:unistream/Views/Templates/Saisie_Tv.dart';
+import 'package:unistream/Views/View_Ajout_Oeuvre.dart';
 import 'package:unistream/Views/View_Detail.dart';
 
 /// Onglet « Bibliothèque » : toutes les œuvres en grille d'affiches,
@@ -16,6 +21,9 @@ class ViewBibliotheque extends StatefulWidget {
 
 class ViewBibliothequeState extends State<ViewBibliotheque> {
   final ViewmodelBibliotheque _vm = ViewmodelBibliotheque();
+
+  /// Texte de la recherche : le clavier de l'appli (TV) écrit ici.
+  final TextEditingController _recherche = TextEditingController();
 
   static const Map<FamilleOeuvre, String> _familles = {
     FamilleOeuvre.anime: 'Animes',
@@ -35,6 +43,7 @@ class ViewBibliothequeState extends State<ViewBibliotheque> {
 
   @override
   void dispose() {
+    _recherche.dispose();
     _vm.dispose();
     super.dispose();
   }
@@ -63,23 +72,31 @@ class ViewBibliothequeState extends State<ViewBibliotheque> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: SearchBar(
-                hintText: 'Rechercher un titre',
-                leading: const Icon(Icons.search),
-                elevation: const WidgetStatePropertyAll<double>(0),
+              child: SaisieTv(
+                controleur: _recherche,
+                titre: 'Rechercher un titre',
+                libelleValider: 'Terminé',
                 onChanged: _vm.rechercher,
+                rayon: BorderRadius.circular(28),
+                champ: SearchBar(
+                  controller: _recherche,
+                  hintText: 'Rechercher un titre',
+                  leading: const Icon(Icons.search),
+                  elevation: const WidgetStatePropertyAll<double>(0),
+                  onChanged: _vm.rechercher,
+                ),
               ),
             ),
             const SizedBox(height: 8),
             // Ligne 1 : type d'œuvre (famille | format).
-            _RangeePuces(children: [
+            RangeePuces(children: [
               for (final e in _familles.entries)
                 FilterChip(
                   label: Text(e.value),
                   selected: filtre.familles.contains(e.key),
                   onSelected: (_) => _vm.basculerFamille(e.key),
                 ),
-              const _Separateur(),
+              const SeparateurPuces(),
               for (final e in _formats.entries)
                 FilterChip(
                   label: Text(e.value),
@@ -91,7 +108,7 @@ class ViewBibliothequeState extends State<ViewBibliotheque> {
             // les plus fréquents d'abord. « n genres ✕ » apparaît en tête
             // dès qu'un genre est coché, même s'il est hors de l'écran.
             if (_vm.genresDisponibles.isNotEmpty) ...[
-              _RangeePuces(children: [
+              RangeePuces(children: [
                 if (filtre.genres.isNotEmpty)
                   InputChip(
                     label: Text(filtre.genres.length == 1
@@ -158,6 +175,16 @@ class ViewBibliothequeState extends State<ViewBibliotheque> {
                   : 'Aucune œuvre ne correspond.',
               textAlign: TextAlign.center,
             ),
+            // une recherche par titre sans résultat : l'assistant peut chercher sur les sites
+            if (_vm.filtre.value.recherche.trim() case final q when q.isNotEmpty)
+              BlocAssistantRecherche(
+                recherche: q,
+                ajouterDepuisServeur: () async {
+                  await Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => ViewAjoutOeuvre(rechercheInitiale: q)));
+                  if (mounted) _vm.charger();
+                },
+              ),
           ],
         ),
       );
@@ -208,9 +235,8 @@ class CarteAffiche extends StatelessWidget {
     return Semantics(
       button: true,
       label: oeuvre.titre,
-      child: InkWell(
+      child: CarteFocus(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -235,36 +261,4 @@ class CarteAffiche extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Une ligne de puces qui défile à l'horizontale : prend toujours une seule
-/// ligne de hauteur, quel que soit le nombre de puces.
-class _RangeePuces extends StatelessWidget {
-  final List<Widget> children;
-  const _RangeePuces({required this.children});
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        // 48 : la zone tactile minimale d'une puce Material.
-        height: 48,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          itemCount: children.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 8),
-          itemBuilder: (_, i) => Center(child: children[i]),
-        ),
-      );
-}
-
-/// Trait vertical entre deux groupes de puces.
-class _Separateur extends StatelessWidget {
-  const _Separateur();
-
-  @override
-  Widget build(BuildContext context) => Container(
-        width: 1,
-        height: 24,
-        color: Theme.of(context).colorScheme.outlineVariant,
-      );
 }

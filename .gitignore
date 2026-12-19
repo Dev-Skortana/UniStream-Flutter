@@ -49,6 +49,7 @@ app.*.map.json
 Dockerfile
 /sqlite_browser/
 docker-compose.yml
+docker_use_image/sqlite_browser/config/
 requetes SQL mémo .txt
 /integration_test
 
@@ -57,4 +58,12 @@ config.json
 
 # Copies de sauvegarde locales
 /_sauvegarde_*/
+
+# Sons d'essai générés par utils/son
 utils/son/sortie/
+
+# Chemins locaux des packages UniStream (propres à chaque poste)
+pubspec_overrides.yaml
+
+# sorties de compilation Android
+android/build/

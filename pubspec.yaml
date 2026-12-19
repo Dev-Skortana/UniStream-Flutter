@@ -1,5 +1,5 @@
 name: unistream
-description: "A new Flutter project."
+description: "UniStream : bibliothèque d'animes, dramas, séries et films."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -31,52 +31,44 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
-  # État partagé (thème, son d'ouverture).
-  provider: ^6.1.2
   shared_preferences: ^2.3.0
-  # Fichiers et base locale.
+  provider: ^6.1.2
   path: ^1.9.0
   path_provider: ^2.1.5
   collection: ^1.19.0
   sqflite: ^2.4.1
   sqflite_common_ffi: ^2.3.4+4
-  # Réseau et pages web.
   dio: ^5.8.0+1
   http: ^1.4.0
-  flutter_inappwebview: ^6.1.5
-  permission_handler: ^12.0.0+1
   nameof_annotation: ^0.2.1
   # Son d'ouverture (lib/Views/Helpers/Son_Demarrage.dart).
-  # 6.7+ exige Flutter 3.35+, 6.8+ Flutter 3.44+ : ^6.6.0 reste en 6.6.x avec Flutter 3.32.
   audioplayers: ^6.6.0
-  # puppeteer n'est pas importé par l'appli (il arrive par les packages gathering_*),
-  # mais on le plafonne ici : 3.20.0+ exige Dart 3.9, que le compilateur actuel refuse.
-  # Contrainte dans dependencies (pas en surcharge) : pub l'applique obligatoirement.
-  # À retirer quand le SDK accepte le langage 3.9.
-  puppeteer: ">=3.16.0 <3.20.0"
-  # Packages UniStream : version de référence sur GitHub (utilisée si on retire les
-  # surcharges locales ci-dessous).
+  # 6.2 (bêta) : seule version dont le module Android compile avec AGP 9
+  # (Flutter 3.50). La 6.1.5 utilise proguard-android.txt, refusé par AGP 9.
+  # À repasser sur la version stable 6.2.x dès sa sortie.
+  flutter_inappwebview: ^6.2.0-beta.3
+  # PC : « Ouvrir dans le navigateur » (navigateur du système) et plein écran
+  # de la fenêtre.
+  url_launcher: ^6.3.1
+  window_manager: ^0.4.3
+  # Assistant (11/12) : voix en entrée (reconnaissance du système : Android, iOS, macOS,
+  # Windows ; pas Linux), voix en sortie (synthèse du système : Android, iOS, macOS,
+  # Windows ; pas Linux) et raccourci « Demander à l'assistant » sur l'icône (Android, iOS).
+  speech_to_text: ^7.0.0
+  flutter_tts: ^4.0.0
+  quick_actions: ^1.0.0
+  # Packages UniStream : commit figé (un push sur les packages ne change pas l'appli sans le vouloir).
+  # Pour travailler sur les packages en local : pubspec_overrides.yaml (hors de git).
   gathering_datas_videos_from_web:
     git:
       url: https://github.com/Dev-Skortana/unistream_packages.git
       path: packages/gathering_datas_videos_from_web
+      ref: 9fadba2
   gathering_urls_videos_from_web:
     git:
       url: https://github.com/Dev-Skortana/unistream_packages.git
       path: packages/gathering_urls_videos_from_web
-
-# Surcharges : uniquement du dépannage, chacune avec sa raison. Pub n'y vérifie ni les
-# contraintes des autres paquets ni la compatibilité avec le SDK : à garder au minimum.
-dependency_overrides:
-  # gathering_datas_videos_from_web impose path 1.9.0 exactement, Flutter impose 1.9.1.
-  # À retirer quand ce package passera à « path: ^1.9.0 ».
-  path: ^1.9.1
-  # ── TEST LOCAL (08/11/2026) : packages modifiés sur le PC, sans passer par GitHub ──
-  # Pour revenir à la version GitHub (déclarée plus haut) : supprimer ces deux blocs.
-  gathering_datas_videos_from_web:
-    path: C:\Users\spart\OneDrive\Bureau\Developpements IT\visual-studio-projects\unistream_packages\packages\gathering_datas_videos_from_web
-  gathering_urls_videos_from_web:
-    path: C:\Users\spart\OneDrive\Bureau\Developpements IT\visual-studio-projects\unistream_packages\packages\gathering_urls_videos_from_web
+      ref: 9fadba2
 
 
 dev_dependencies:
@@ -85,9 +77,7 @@ dev_dependencies:
   integration_test:
     sdk: flutter 
   flutter_launcher_icons: ^0.14.4
-  # 2.4.6 exactement : 2.4.7+ passe à xml 6.6.1, donc petitparser 7, incompatible avec
-  # puppeteer < 3.20 (petitparser 6). À relâcher en même temps que la borne de puppeteer.
-  flutter_native_splash: 2.4.6
+  flutter_native_splash: ^2.4.6
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
   # activated in the `analysis_options.yaml` file located at the root of your

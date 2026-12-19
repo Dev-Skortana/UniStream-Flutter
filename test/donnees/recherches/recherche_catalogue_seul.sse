@@ -1,0 +1,27 @@
+event: debut
+data: {"id": "3fc3a40bed45", "cache": false}
+
+event: site
+data: {"id_site": "JPMNDUBXQIVP", "nom": "Anime-sama", "statut": "en_cours", "cache": false}
+
+event: site
+data: {"id_site": "ODPSHHKKCOVG", "nom": "VoirDrama", "statut": "en_cours", "cache": false}
+
+event: site
+data: {"id_site": "KOHJMRARYVNC", "nom": "JustStream", "statut": "en_cours", "cache": false}
+
+event: catalogue
+data: {"oeuvres": [{"cle_catalogue": "tmdb:tv:213044", "titre": "Lupin Zero", "titres_alternatifs": ["ルパンゼロ", "루팡 제로", "루팡 the ZERO"], "annee": 2022, "famille": "Anime", "nature": "Série", "affiche": "https://image.tmdb.org/t/p/w342/sIOZXzymDZeDd7W3kagtwURIDaQ.jpg"}], "complet": true}
+
+event: site
+data: {"id_site": "KOHJMRARYVNC", "nom": "JustStream", "statut": "rien", "cache": false, "duree_ms": 1604}
+
+event: site
+data: {"id_site": "JPMNDUBXQIVP", "nom": "Anime-sama", "statut": "rien", "cache": false, "duree_ms": 2340}
+
+event: site
+data: {"id_site": "ODPSHHKKCOVG", "nom": "VoirDrama", "statut": "rien", "cache": false, "duree_ms": 2826}
+
+event: fin
+data: {"raison": "termine"}
+

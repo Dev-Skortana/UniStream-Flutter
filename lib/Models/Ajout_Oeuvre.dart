@@ -15,6 +15,13 @@ class VersionTrouvee {
   final String? urlPoster;
   final int score;
   final String? correspondance; // mot | debut | partielle (null : nouveautés, sans recherche)
+  /// Fiche « sœur » : son titre ne correspond pas à la recherche, elle vient avec son œuvre (après une fusion,
+  /// « l'attaque des titans » ramène aussi la fiche Anime-sama « Shingeki no Kyojin »).
+  final bool parOeuvre;
+  /// Autre nom de l'œuvre qui l'a fait trouver (« Attack on Titan ») quand aucune de ses fiches ne correspondait.
+  final String? trouvePar;
+  /// Format de l'œuvre (Film, Série, Film d'animation…), axe distinct de la famille ; null si inconnu.
+  final String? nature;
 
   VersionTrouvee({
     required this.cle,
@@ -30,6 +37,9 @@ class VersionTrouvee {
     required this.urlPoster,
     required this.score,
     this.correspondance,
+    this.parOeuvre = false,
+    this.trouvePar,
+    this.nature,
   });
 
   factory VersionTrouvee.depuisJson(Map<String, dynamic> j) => VersionTrouvee(
@@ -47,12 +57,15 @@ class VersionTrouvee {
         urlPoster: j['url_poster'] as String?,
         score: (j['score'] as num?)?.toInt() ?? 0,
         correspondance: j['correspondance'] as String?,
+        parOeuvre: j['par_oeuvre'] == true,
+        trouvePar: j['trouve_par'] as String?,
+        nature: j['nature'] as String?,
       );
 
   VersionTrouvee avecLangues(List<String> l) => VersionTrouvee(
         cle: cle, idSite: idSite, site: site, urlFiche: urlFiche, titre: titre, titreOeuvre: titreOeuvre,
         idOeuvre: idOeuvre, famille: famille, categorie: categorie, langues: l, urlPoster: urlPoster, score: score,
-        correspondance: correspondance);
+        correspondance: correspondance, parOeuvre: parOeuvre, trouvePar: trouvePar, nature: nature);
 
   /// « VF », « VOSTFR », « VF · VOSTFR » ou « langue ? »
   String get libelleLangues => langues.isEmpty ? 'langue ?' : langues.map((l) => l.toUpperCase()).join(' · ');
@@ -66,6 +79,7 @@ class GroupeOeuvre {
   final List<VersionTrouvee> versions;
   GroupeOeuvre(this.idOeuvre, this.titreOeuvre, this.famille, this.versions);
   int get meilleurScore => versions.map((v) => v.score).fold(0, (a, b) => a > b ? a : b);
+  String? get nature => versions.map((v) => v.nature).whereType<String>().firstOrNull;
 
   /// Trouvée seulement en milieu ou fin de mot (ou mots manquants) : affichée après les autres.
   bool get partielle => versions.every((v) => v.correspondance == 'partielle');
@@ -135,18 +149,39 @@ class EtatBibliotheque {
   const EtatBibliotheque({this.oeuvres = const {}, this.cles = const {}, this.titres = const {}});
 }
 
-/// Filtres de l'écran d'ajout. Ensemble vide = pas de filtre.
-/// Une valeur INCONNUE (langue ou famille non renseignée) n'est jamais exclue : un filtre ne cache pas ce qu'il
-/// ne sait pas classer.
+/// Famille d'une œuvre sans famille côté serveur : l'appli la range déjà en
+/// prises de vue réelles à l'ajout (Serie_Serie, Film_Film), le filtre suit.
+const String familleLiveAction = 'Live action';
+
+/// Famille telle que l'affichent et la filtrent l'écran d'ajout.
+String familleAffichee(String famille) => famille.isEmpty ? familleLiveAction : famille;
+
+/// Ligne affichée sous le titre : « Film d'animation » plutôt que « Live action » quand le serveur connaît le
+/// format ; « Anime · Film » pour une œuvre qui a les deux. Le FILTRE, lui, reste sur familleAffichee.
+String libelleFamille(String famille, String? nature) {
+  if (nature == null || nature.isEmpty) return familleAffichee(famille);
+  return famille.isEmpty ? nature : '$famille · $nature';
+}
+
+/// Filtres de l'écran d'ajout. Ensemble vide = pas de filtre ; plusieurs
+/// valeurs d'un même filtre = OU, filtres différents = ET.
+/// Une langue ou une catégorie INCONNUE n'est jamais exclue : un filtre ne
+/// cache pas ce qu'il ne sait pas classer (la catégorie Film/Série n'est
+/// souvent connue qu'après lecture de la fiche).
 class FiltresAjout {
   final Set<String> langues; // vf, vostfr
-  final Set<String> familles; // Anime, Drama
-  const FiltresAjout({this.langues = const {}, this.familles = const {}});
+  final Set<String> familles; // Anime, Drama, Live action
+  final Set<String> categories; // Serie, Film
+  const FiltresAjout({this.langues = const {}, this.familles = const {}, this.categories = const {}});
 
-  bool get actifs => langues.isNotEmpty || familles.isNotEmpty;
+  bool get actifs => langues.isNotEmpty || familles.isNotEmpty || categories.isNotEmpty;
+
+  static Set<String> _bascule(Set<String> s, String x) => s.contains(x) ? ({...s}..remove(x)) : {...s, x};
 
   FiltresAjout basculerLangue(String l) =>
-      FiltresAjout(langues: langues.contains(l) ? ({...langues}..remove(l)) : {...langues, l}, familles: familles);
+      FiltresAjout(langues: _bascule(langues, l), familles: familles, categories: categories);
   FiltresAjout basculerFamille(String f) =>
-      FiltresAjout(langues: langues, familles: familles.contains(f) ? ({...familles}..remove(f)) : {...familles, f});
+      FiltresAjout(langues: langues, familles: _bascule(familles, f), categories: categories);
+  FiltresAjout basculerCategorie(String c) =>
+      FiltresAjout(langues: langues, familles: familles, categories: _bascule(categories, c));
 }

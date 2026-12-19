@@ -29,6 +29,9 @@ class ViewmodelAjoutOeuvre {
   final ValueNotifier<EtatBibliotheque> bibliotheque = ValueNotifier(const EtatBibliotheque());
   final ValueNotifier<FiltresAjout> filtres = ValueNotifier(const FiltresAjout());
   final ValueNotifier<ApercuAjout?> apercu = ValueNotifier(null);
+  /// Le titre de l'aperçu est dans la bibliothèque mais relié à aucune œuvre du serveur :
+  /// on peut le relier à cette fiche au lieu de l'ajouter (doublon de titre refusé).
+  final ValueNotifier<bool> peutRelier = ValueNotifier(false);
 
   Timer? _attente;
   int _requete = 0; // numéro de la dernière requête lancée : une réponse plus ancienne est ignorée
@@ -54,9 +57,12 @@ class ViewmodelAjoutOeuvre {
       ConvertisseurAjout.repartir(groupes.value, bibliotheque.value, filtres.value);
 
   bool possedee(VersionTrouvee v) => ConvertisseurAjout.possedee(v, bibliotheque.value);
+  String? titreTrouve(GroupeOeuvre g) => ConvertisseurAjout.titreTrouve(g);
+  String libelleVersion(VersionTrouvee v, GroupeOeuvre g) => ConvertisseurAjout.libelleVersion(v, g.versions);
 
   void basculerLangue(String l) => filtres.value = filtres.value.basculerLangue(l);
   void basculerFamille(String f) => filtres.value = filtres.value.basculerFamille(f);
+  void basculerCategorie(String c) => filtres.value = filtres.value.basculerCategorie(c);
   void effacerFiltres() => filtres.value = const FiltresAjout();
 
   // ─── Recherche ────────────────────────────────────────────────────────
@@ -149,6 +155,7 @@ class ViewmodelAjoutOeuvre {
       // langue inconnue : relecture forcée (age 0). Le cache du serveur peut dater d'avant la lecture de la langue.
       final details = await _api.details(v.urlFiche, idSite: v.idSite, ageMaxH: v.langues.isEmpty ? 0 : 168);
       final a = ConvertisseurAjout.apercu(v, details, dejaPresent: await _bibliotheque.titreExiste(v.titre));
+      peutRelier.value = a.dejaPresent && await _liens.lienServeur(a.titre) == null;
       apercu.value = a;
       // la langue apprise s'affiche aussi dans la liste, au retour
       if (a.version.langues.isNotEmpty && v.langues.isEmpty) {
@@ -163,7 +170,10 @@ class ViewmodelAjoutOeuvre {
     });
   }
 
-  void fermerApercu() => apercu.value = null;
+  void fermerApercu() {
+    apercu.value = null;
+    peutRelier.value = false;
+  }
 
   void changerType(EnumerationFulltypeVideo type) {
     final a = apercu.value;
@@ -174,7 +184,24 @@ class ViewmodelAjoutOeuvre {
     final a = apercu.value;
     final t = titre.trim();
     if (a == null || t.isEmpty || t == a.titre) return;
-    apercu.value = a.copier(titre: t, dejaPresent: await _bibliotheque.titreExiste(t));
+    final present = await _bibliotheque.titreExiste(t);
+    peutRelier.value = present && await _liens.lienServeur(t) == null;
+    apercu.value = a.copier(titre: t, dejaPresent: present);
+  }
+
+  /// Relie le titre existant de la bibliothèque à l'œuvre et à la fiche de l'aperçu, sans rien écrire
+  /// d'autre : la lecture passe alors par le serveur, la synchronisation suivra cette version-là.
+  Future<void> relier() async {
+    final a = apercu.value;
+    if (a == null || !peutRelier.value) return;
+    await _executer('Liaison de « ${a.titre} »…', () async {
+      await _liens.lierManuellement(titre: a.titre, idOeuvre: a.version.idOeuvre, cleFiche: a.version.cle);
+      debugPrint('[Ajout] « ${a.titre} » relié à l\'œuvre ${a.version.idOeuvre} (${a.version.cle})');
+      bibliotheque.value = await _bibliotheque.etatBibliotheque();
+      peutRelier.value = false;
+      apercu.value = null;
+      message.value = '« ${a.titre} » est maintenant relié au serveur (${a.version.site})';
+    });
   }
 
   Future<void> ajouter() async {
@@ -218,7 +245,7 @@ class ViewmodelAjoutOeuvre {
 
   void dispose() {
     _attente?.cancel();
-    for (final n in [occupe, chercheEnCours, etape, erreur, message, intitule, groupes, bibliotheque, filtres, apercu]) {
+    for (final n in [occupe, chercheEnCours, etape, erreur, message, intitule, groupes, bibliotheque, filtres, apercu, peutRelier]) {
       n.dispose();
     }
   }

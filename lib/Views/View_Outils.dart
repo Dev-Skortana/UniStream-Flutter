@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:unistream/Services/Features/Assistant/Lecteur_Vocal.dart';
+import 'package:unistream/Services/Features/Assistant/Narration.dart';
 import 'package:provider/provider.dart';
+import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 import 'package:unistream/Services/Features/Reinitialisation/Reinitialisation_Bibliotheque.dart';
 import 'package:unistream/Views/Helpers/Son_Demarrage.dart';
 import 'package:unistream/Views/Helpers/Theme_Controller.dart';
@@ -91,18 +94,21 @@ class ViewOutils extends StatelessWidget {
                 modifieBibliotheque: true),
           ),
         ]),
-        const _Titre("Collecte sur l'appareil (ancien système)"),
-        _Groupe(children: [
-          ListTile(
-            leading: const Icon(Icons.travel_explore),
-            title: const Text('Enregistrements'),
-            subtitle: const Text('Collecter un site, une catégorie, n pages'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _ouvrir(
-                context, _ecranAvecBarre('Enregistrements', ViewEnregistrement()),
-                modifieBibliotheque: true),
-          ),
-        ]),
+        // WebView invisibles : téléphone et tablette seulement.
+        if (CapacitesPlateforme.rechercheAppareil) ...[
+          const _Titre("Collecte sur l'appareil (ancien système)"),
+          _Groupe(children: [
+            ListTile(
+              leading: const Icon(Icons.travel_explore),
+              title: const Text('Enregistrements'),
+              subtitle: const Text('Collecter un site, une catégorie, n pages'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _ouvrir(
+                  context, _ecranAvecBarre('Enregistrements', ViewEnregistrement()),
+                  modifieBibliotheque: true),
+            ),
+          ]),
+        ],
         const _Titre('Affichage'),
         _Groupe(children: [
           Padding(
@@ -136,6 +142,42 @@ class ViewOutils extends StatelessWidget {
             onChanged: sonDemarrage.choisir,
           ),
         ]),
+        if (CapacitesPlateforme.voixSortie) ...[
+          const _Titre('Assistant'),
+          _Groupe(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Lire les réponses à voix haute'),
+                  const SizedBox(height: 12),
+                  ValueListenableBuilder<LectureReponses>(
+                    valueListenable: ReglageLecture.mode,
+                    builder: (context, mode, _) => SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<LectureReponses>(
+                        segments: [
+                          for (final m in LectureReponses.values)
+                            ButtonSegment(value: m, label: Text(ReglageLecture.libelle(m))),
+                        ],
+                        selected: {mode},
+                        showSelectedIcon: false,
+                        onSelectionChanged: (choix) => ReglageLecture.choisir(choix.first),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '« Quand je parle » : une question dictée reçoit une réponse lue, '
+                    'une question tapée une réponse écrite.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ]),
+        ],
         const _Titre('Données'),
         _Groupe(children: [
           ListTile(

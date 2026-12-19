@@ -1,3 +1,5 @@
+import 'package:unistream/Services/Features/Lecture/Mode_Cinema.dart';
+
 /// D'où viennent les sources affichées.
 enum ProvenanceSources { serveur, telephone }
 
@@ -14,17 +16,50 @@ class SourceLecture {
   /// « VF », « VOSTFR »… (vide si inconnue ou recherche du téléphone).
   final List<String> langues;
 
+  /// Même site, même langue, autre domaine (juststreami.boats / .lol) : essayés
+  /// dans l'ordre si [lien] ne répond pas. Ces sites changent souvent
+  /// d'extension et l'index du serveur garde parfois l'ancienne.
+  final List<String> secours;
+
+  /// Sélecteurs du lecteur et de ses boutons pour ce site, fournis par le
+  /// serveur (mode cinéma) ; sinon l'heuristique de l'écran de lecture.
+  final SelecteursLecture selecteurs;
+
   const SourceLecture(
       {required this.site,
       required this.lien,
       this.requete,
-      this.langues = const []});
+      this.langues = const [],
+      this.secours = const [],
+      this.selecteurs = SelecteursLecture.aucun});
+
+  /// « JustStream » pour « JustStream · VF » (la langue est affichée à part).
+  String get nomSite => site.split(' · ').first;
 
   /// « anime-sama.to » ; le lien entier s'il n'est pas une URL valide.
   String get domaine {
     final hote = Uri.tryParse(lien)?.host ?? '';
     return hote.isEmpty ? lien : hote;
   }
+}
+
+/// Ce que la barre de l'écran de lecture affiche : l'œuvre, l'épisode et la
+/// source (site et langue), à la place du nom de domaine.
+class EnTeteLecture {
+  final String titre;
+
+  /// « S1·É3 » ; null pour un film.
+  final String? episode;
+
+  /// « JustStream » (sans la langue, affichée à part).
+  final String site;
+  final List<String> langues;
+
+  const EnTeteLecture(
+      {required this.titre, this.episode, required this.site, this.langues = const []});
+
+  /// « S1·É3 » pour (1, 3) ; null pour un film.
+  static String? etiquette((int, int)? ep) => ep == null ? null : 'S${ep.$1}·É${ep.$2}';
 }
 
 /// Un site interrogé par le serveur qui n'a pas de lien à proposer.
@@ -69,6 +104,8 @@ class NavigationLecture {
     final sansLien = <SiteSansLien>[];
     final vus = <String>{};
     final sitesAvecLien = <String>{};
+    // « site · langue » + cible + requête → position dans [sources]
+    final parCle = <String, int>{};
     for (final brut in (reponse['sources'] as List? ?? const [])) {
       final s = (brut as Map).cast<String, dynamic>();
       final site = '${s['site'] ?? s['id_site'] ?? 'Source'}';
@@ -87,12 +124,30 @@ class NavigationLecture {
       if (!vus.add(page)) continue;
       final langues = [for (final l in (s['langues'] as List? ?? const [])) '$l'];
       sitesAvecLien.add(site);
+      // « Anime-sama · VF » et « Anime-sama · VOSTFR » : deux tuiles distinctes
+      final libelle = langues.isEmpty ? site : '$site · ${langues.join('/')}';
+      final requeteLecture = cible == 'saison' ? requete : '';
+      final cle = '$libelle|$cible|$requeteLecture';
+      final deja = parCle[cle];
+      if (deja != null) {
+        // même tuile sur un autre domaine : lien de secours, pas une 2e tuile
+        final a = sources[deja];
+        sources[deja] = SourceLecture(
+            site: a.site,
+            lien: a.lien,
+            requete: a.requete,
+            langues: a.langues,
+            secours: [...a.secours, page],
+            selecteurs: a.selecteurs);
+        continue;
+      }
+      parCle[cle] = sources.length;
       sources.add(SourceLecture(
-          // « Anime-sama · VF » et « Anime-sama · VOSTFR » : deux tuiles distinctes
-          site: langues.isEmpty ? site : '$site · ${langues.join('/')}',
+          site: libelle,
           lien: page,
-          requete: cible == 'saison' ? requete : '',
-          langues: langues));
+          requete: requeteLecture,
+          langues: langues,
+          selecteurs: SelecteursLecture.depuisJson(s['lecture'])));
     }
     // un site qui a un lien pour une langue n'est pas « absent » (l'autre langue a pu l'être)
     final vusSansLien = <String>{};
@@ -105,14 +160,29 @@ class NavigationLecture {
     );
   }
 
-  /// Index de la source à présélectionner : la dernière utilisée si elle
-  /// fait partie des résultats (nom comparé sans casse), sinon la première.
-  static int sourceParDefaut(List<SourceLecture> sources, String? derniere) {
-    if (derniere == null) return 0;
+  /// Index de la dernière source utilisée parmi les résultats, -1 si absente.
+  /// Le nom exact (« JustStream · VF ») passe avant le nom du site seul : une
+  /// seule tuile est ainsi marquée « Dernière utilisée ».
+  static int indexDerniere(List<SourceLecture> sources, String? derniere) {
+    if (derniere == null) return -1;
     final d = derniere.trim().toLowerCase();
-    var i = sources.indexWhere((s) => s.site.toLowerCase() == d);
+    final i = sources.indexWhere((s) => s.site.toLowerCase() == d);
+    if (i >= 0) return i;
     // « Anime-sama » (historique d'une recherche du téléphone) ↔ « Anime-sama · VF »
-    if (i < 0) i = sources.indexWhere((s) => s.site.toLowerCase().split(' · ').first == d.split(' · ').first);
+    final base = d.split(' · ').first;
+    return sources.indexWhere((s) => s.nomSite.toLowerCase() == base);
+  }
+
+  /// Pour enchaîner un épisode depuis l'écran de lecture : la source de même
+  /// site et même langue que [enCours] (« JustStream · VF »), sinon le même
+  /// site dans une autre langue, sinon -1 (le site n'a pas cet épisode).
+  static int indexMemeSource(List<SourceLecture> sources, String enCours) =>
+      indexDerniere(sources, enCours);
+
+  /// Index de la source à présélectionner : la dernière utilisée si elle
+  /// fait partie des résultats, sinon la première.
+  static int sourceParDefaut(List<SourceLecture> sources, String? derniere) {
+    final i = indexDerniere(sources, derniere);
     return i < 0 ? 0 : i;
   }
 

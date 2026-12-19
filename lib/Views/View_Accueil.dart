@@ -6,6 +6,8 @@ import 'package:unistream/ViewModels/ViewModel_Accueil.dart';
 import 'package:unistream/Views/Helpers/Couleurs_Affiches.dart';
 import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Templates/Affiche_Teintee.dart';
+import 'package:unistream/Views/Templates/Carte_Focus.dart';
+import 'package:unistream/Views/Templates/Entree_Assistant.dart';
 import 'package:unistream/Views/View_Detail.dart';
 
 /// Onglet Accueil « salon » : une œuvre en vedette sur un dégradé tiré de son
@@ -84,6 +86,8 @@ class ViewAccueilState extends State<ViewAccueil> {
               if (contenu.estVide) _vide(context),
               for (final rangee in contenu.rangees)
                 _Rangee(rangee: rangee, suivis: _vm.suivis, onOuvrir: _ouvrir),
+              // en fin de rangées : découvrir l'assistant sans prendre de place en haut
+              const TuileAssistant(),
             ],
           ),
         );
@@ -191,8 +195,12 @@ class _Vedette extends StatelessWidget {
               pilules,
               if (o != null) ...[
                 const SizedBox(height: 20),
-                GestureDetector(
+                // autofocus : à la télécommande, le focus part de la vedette
+                // (au toucher, il ne se voit pas).
+                CarteFocus(
                   onTap: () => onOuvrir(o),
+                  autofocus: true,
+                  rayon: BorderRadius.circular(16),
                   child: Semantics(
                     button: true,
                     label: 'Ouvrir la fiche de ${o.titre}',
@@ -304,9 +312,8 @@ class _Rangee extends StatelessWidget {
                 final legende = rangee.legendes[o.titre];
                 return SizedBox(
                   width: 110,
-                  child: InkWell(
+                  child: CarteFocus(
                     onTap: () => onOuvrir(o),
-                    borderRadius: BorderRadius.circular(12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [

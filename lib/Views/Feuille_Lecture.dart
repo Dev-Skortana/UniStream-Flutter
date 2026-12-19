@@ -2,14 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart' show WebUri;
 import 'package:unistream/Services/Features/Bibliotheque/Filtre_Bibliotheque.dart';
-import 'package:unistream/Services/Features/Chrome_Safari/Chrome_Safari_Custom.dart';
 import 'package:unistream/Services/Features/Detail/Infos_Detail.dart';
 import 'package:unistream/Services/Features/Lecture/Navigation_Lecture.dart';
+import 'package:unistream/Services/Features/Plateforme/Navigateur_Externe.dart';
 import 'package:unistream/ViewModels/ViewModel_Lecture.dart';
 import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Templates/Affiche_Teintee.dart';
+import 'package:unistream/Views/Templates/Tuile_Source.dart';
 import 'package:unistream/Views/View_WatchVideo.dart';
 
 /// Ouvre la feuille de lecture (remplace l'ancienne boîte de dialogue des
@@ -102,19 +102,69 @@ class FeuilleLectureState extends State<FeuilleLecture> {
 
   Future<void> _regarder(int index) async {
     try {
-      final (lien, requete) = await _vm.preparer(index);
-      if (!mounted) return;
-      final ep = _vm.episode.value;
+      final route = await _routePour(index);
+      if (route == null || !mounted) return;
       // La feuille reste ouverte dessous : au retour, ‹ › enchaîne l'épisode.
-      await Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => ViewWatchvideo(
-                UrlSiteVideo: lien,
-                RequestEpisode: requete,
-                episode_into_caracteres: ep == null ? '' : '${ep.$2}',
-              )));
+      await Navigator.of(context).push(route);
     } catch (e) {
       if (mounted) _afficher('Lecture impossible : $e');
     }
+  }
+
+  /// L'écran de lecture arrive en fondu, pas en glissant comme une page.
+  static Route<void> _routeLecture(Widget ecran) => PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 250),
+        reverseTransitionDuration: const Duration(milliseconds: 200),
+        pageBuilder: (_, __, ___) => ecran,
+        transitionsBuilder: (_, animation, __, child) =>
+            FadeTransition(opacity: animation, child: child),
+      );
+
+  /// Prépare la source [index] (historique compris) et construit l'écran de
+  /// lecture ; null si la feuille a été fermée entre-temps.
+  Future<Route<void>?> _routePour(int index) async {
+    final (lien, requete) = await _vm.preparer(index);
+    if (!mounted) return null;
+    // pendant la lecture, le serveur prépare déjà l'épisode suivant
+    unawaited(_vm.prechargerSuivant());
+    final source = _vm.sources.value[index];
+    final ep = _vm.episode.value;
+    return _routeLecture(ViewWatchvideo(
+      UrlSiteVideo: lien,
+      liensSecours: source.secours,
+      selecteurs: source.selecteurs,
+      RequestEpisode: requete,
+      episode_into_caracteres: ep == null ? '' : '${ep.$2}',
+      enTete: EnTeteLecture(
+          titre: widget.oeuvre.titre,
+          episode: EnTeteLecture.etiquette(ep),
+          site: source.nomSite,
+          langues: source.langues),
+      aPrecedent: _vm.precedent != null,
+      aSuivant: _vm.suivant != null,
+      enchainer: (sens) => _enchainer(sens, source.site),
+      sources: _vm.sources.value,
+      sourceEnCours: index,
+      ouvrirSource: (i) {
+        _vm.choisirSource(i);
+        return _routePour(i);
+      },
+    ));
+  }
+
+  /// ‹ › sur l'écran de lecture : cherche l'épisode voisin et renvoie l'écran
+  /// qui le lit sur la même source (même site, même langue si possible).
+  /// null : ce site n'a pas l'épisode ou la recherche a échoué ; l'écran de
+  /// lecture se ferme et la feuille, dessous, montre les sources de l'épisode.
+  Future<Route<void>?> _enchainer(int sens, String sourceEnCours) async {
+    final voisin = sens < 0 ? _vm.precedent : _vm.suivant;
+    if (voisin == null || !mounted) return null;
+    await _vm.allerA(voisin);
+    if (!mounted || _vm.etat.value != EtatRecherche.resultats) return null;
+    final i = NavigationLecture.indexMemeSource(_vm.sources.value, sourceEnCours);
+    if (i < 0) return null;
+    _vm.choisirSource(i);
+    return _routePour(i);
   }
 
   Future<void> _copier(SourceLecture source) async {
@@ -124,7 +174,7 @@ class FeuilleLectureState extends State<FeuilleLecture> {
 
   Future<void> _ouvrirNavigateur(SourceLecture source) async {
     try {
-      await ChromeSafariCustom().open(url: WebUri(source.lien));
+      await NavigateurExterne.ouvrir(source.lien);
     } catch (_) {
       if (mounted) _afficher("Impossible d'ouvrir le navigateur");
     }
@@ -359,8 +409,8 @@ class FeuilleLectureState extends State<FeuilleLecture> {
 
       case EtatRecherche.resultats:
         final sources = _vm.sources.value;
-        final derniereRetenue = sources.isNotEmpty &&
-            _vm.estDerniereSource(sources[_vm.choisie.value]);
+        final derniereRetenue =
+            sources.isNotEmpty && _vm.estDerniereSource(_vm.choisie.value);
         return ListView(
           padding: marge,
           children: [
@@ -390,12 +440,12 @@ class FeuilleLectureState extends State<FeuilleLecture> {
             const SizedBox(height: 10),
             _grille([
               for (var i = 0; i < sources.length; i++)
-                _TuileSource(
+                TuileSource(
                   source: sources[i],
                   rang: (i + 1).toString().padLeft(2, '0'),
-                  accent: _accent(context, i),
+                  accent: TuileSource.couleurRang(context, i),
                   choisie: i == _vm.choisie.value,
-                  derniere: _vm.estDerniereSource(sources[i]),
+                  derniere: _vm.estDerniereSource(i),
                   onTap: () => _vm.choisirSource(i),
                   onLongPress: () {
                     _vm.choisirSource(i);
@@ -427,18 +477,6 @@ class FeuilleLectureState extends State<FeuilleLecture> {
         childAspectRatio: 1.75,
         children: tuiles,
       );
-
-  /// Couleur du numéro « 01 / 02 / 03 » : une teinte par rang.
-  Color _accent(BuildContext context, int i) {
-    final cs = Theme.of(context).colorScheme;
-    final sombre = Theme.of(context).brightness == Brightness.dark;
-    final teintes = [
-      cs.primary,
-      cs.tertiary,
-      sombre ? const Color(0xFF9ED5B5) : const Color(0xFF1F6B47),
-    ];
-    return teintes[i % teintes.length];
-  }
 
   // ---------------------------------------------------------------- épisodes
 
@@ -726,151 +764,6 @@ class _Onglet extends StatelessWidget {
 
 /// Tuile d'une source : numéro coloré, site, domaine, menu ⋮.
 /// Toucher = choisir ; appui long = regarder tout de suite.
-class _TuileSource extends StatelessWidget {
-  final SourceLecture source;
-  final String rang;
-  final Color accent;
-  final bool choisie;
-  final bool derniere;
-  final VoidCallback onTap;
-  final VoidCallback onLongPress;
-  final VoidCallback onCopier;
-  final VoidCallback onNavigateur;
-
-  const _TuileSource({
-    required this.source,
-    required this.rang,
-    required this.accent,
-    required this.choisie,
-    required this.derniere,
-    required this.onTap,
-    required this.onLongPress,
-    required this.onCopier,
-    required this.onNavigateur,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Semantics(
-      selected: choisie,
-      label: '${source.site}, ${source.domaine}',
-      child: Material(
-        color: choisie
-            ? cs.primaryContainer.withValues(alpha: 0.45)
-            : cs.surfaceContainerHigh,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: choisie ? BorderSide(color: cs.primary, width: 2) : BorderSide.none,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 0, 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(rang,
-                        style: TextStyle(
-                            fontFamily: policeTitres,
-                            fontSize: 22,
-                            height: 1.1,
-                            fontWeight: FontWeight.w800,
-                            color: accent)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(source.site,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontSize: 15, fontWeight: FontWeight.w500)),
-                          if (derniere) ...[
-                            const SizedBox(height: 3),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 1),
-                              decoration: BoxDecoration(
-                                  color: cs.tertiaryContainer,
-                                  borderRadius: BorderRadius.circular(8)),
-                              child: Text('Dernière utilisée',
-                                  style: TextStyle(
-                                      fontFamily: policeTitres,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w800,
-                                      color: cs.onTertiaryContainer)),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    SizedBox(
-                      width: 36,
-                      height: 36,
-                      child: PopupMenuButton<String>(
-                        tooltip: 'Autres actions pour ${source.site}',
-                        padding: EdgeInsets.zero,
-                        iconSize: 18,
-                        icon: Icon(Icons.more_vert, color: cs.onSurfaceVariant),
-                        onSelected: (choix) =>
-                            choix == 'copier' ? onCopier() : onNavigateur(),
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
-                            value: 'copier',
-                            child: ListTile(
-                                leading: Icon(Icons.copy_outlined),
-                                title: Text('Copier le lien'),
-                                contentPadding: EdgeInsets.zero),
-                          ),
-                          PopupMenuItem(
-                            value: 'navigateur',
-                            child: ListTile(
-                                leading: Icon(Icons.open_in_new),
-                                title: Text('Ouvrir dans le navigateur'),
-                                contentPadding: EdgeInsets.zero),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(right: 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(source.domaine,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: 11, color: cs.onSurfaceVariant)),
-                      ),
-                      if (choisie)
-                        CircleAvatar(
-                          radius: 11,
-                          backgroundColor: cs.primary,
-                          child: Icon(Icons.check, size: 14, color: cs.onPrimary),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _TuileFantome extends StatelessWidget {
   /// Largeur de la barre de titre, en fraction de la tuile.
   final double largeur;

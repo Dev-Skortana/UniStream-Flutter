@@ -1,0 +1,30 @@
+event: debut
+data: {"id": "d67419246c62", "cache": true}
+
+event: site
+data: {"id_site": "JPMNDUBXQIVP", "nom": "Anime-sama", "statut": "en_cours", "cache": true}
+
+event: site
+data: {"id_site": "ODPSHHKKCOVG", "nom": "VoirDrama", "statut": "en_cours", "cache": true}
+
+event: site
+data: {"id_site": "KOHJMRARYVNC", "nom": "JustStream", "statut": "en_cours", "cache": true}
+
+event: catalogue
+data: {"oeuvres": [{"cle_catalogue": "tmdb:tv:240411", "titre": "DAN DA DAN", "titres_alternatifs": ["ダンダダン", "丹达丹", "超自然武装当哒当", "膽大黨", "Dandadan", "ดันดาดัน", "DAN DA DAN: FIRST ENCOUNTER", "Дандадан"], "annee": 2024, "famille": "Anime", "nature": "Série", "affiche": "https://image.tmdb.org/t/p/w342/dse3OM0apuA6HZt4gznRMmUirM3.jpg"}, {"cle_catalogue": "tmdb:movie:1458844", "titre": "DAN DA DAN: Evil Eye", "titres_alternatifs": ["Dandadan: Evil Eye", "Dan Da Dan: 邪視", "膽大黨：邪視", "胆大党：邪恶之眼", "胆大党：邪视"], "annee": 2025, "famille": "Anime", "nature": "Film", "affiche": "https://image.tmdb.org/t/p/w342/lmg38wQ4Si1iAfZemjJ8QdSmjw2.jpg"}, {"cle_catalogue": "tmdb:movie:1308681", "titre": "DAN DA DAN: First Encounter", "titres_alternatifs": ["Dandadan: First Encounter"], "annee": 2024, "famille": "Anime", "nature": "Film", "affiche": "https://image.tmdb.org/t/p/w342/sS1rZT8RE7GEUN0jv3tAr8sXqDQ.jpg"}], "complet": true}
+
+event: site
+data: {"id_site": "ODPSHHKKCOVG", "nom": "VoirDrama", "statut": "rien", "cache": true, "duree_ms": 0}
+
+event: site
+data: {"id_site": "KOHJMRARYVNC", "nom": "JustStream", "statut": "rien", "cache": true, "duree_ms": 0}
+
+event: oeuvres
+data: {"oeuvres": [{"cle": "JPMNDUBXQIVP|/catalogue/dandadan", "id_site": "JPMNDUBXQIVP", "url_fiche": "https://anime-sama.tv/catalogue/dandadan/", "titre_norm": "dandadan", "url_poster": "https://cdn.jsdelivr.net/gh/Anime-Sama/IMG@img/contenu/thumb/dandadan0.webp", "categorie": "Serie", "langues": ["VOSTFR"], "langue_source": "fiche", "oeuvre_id": 3747, "premiere_vue": "2026-11-13T12:05:44+00:00", "derniere_vue": "2026-11-22T01:41:01+00:00", "famille": "Anime", "nature": "Série", "site": "Anime-sama", "titre_oeuvre": "Dandadan", "titre": "Dandadan", "score": 100, "correspondance": "mot", "cle_catalogue": "tmdb:tv:240411"}]}
+
+event: site
+data: {"id_site": "JPMNDUBXQIVP", "nom": "Anime-sama", "statut": "trouve", "cache": true, "duree_ms": 3}
+
+event: fin
+data: {"raison": "termine"}
+
