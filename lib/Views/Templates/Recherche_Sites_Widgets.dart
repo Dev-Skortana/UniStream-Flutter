@@ -271,7 +271,8 @@ class _BoutonReessayerState extends State<BoutonReessayer> {
     );
   }
 
-  static const _touchesValider = {
+  // pas « const » : LogicalKeyboardKey redéfinit ==, un ensemble constant le refuse
+  static final Set<LogicalKeyboardKey> _touchesValider = {
     LogicalKeyboardKey.select,
     LogicalKeyboardKey.enter,
     LogicalKeyboardKey.numpadEnter,
