@@ -23,6 +23,13 @@
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon"
         android:networkSecurityConfig="@xml/network_security_config">
+        <!-- Impeller désactivé sur Android (mesure du 20/12/2026, Mi TV Stick, même parcours en profile) :
+             avec Impeller (OpenGL ES), 4 844 images sautées en lecture et des gels jusqu'à 10 s en quittant
+             la lecture ; avec Skia, 2 999 et 4 s au pire. Flutter annonce la fin de cette option : la retirer
+             quand elle disparaîtra, ou quand le stick ne sera plus la TV de référence. -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -102,17 +103,44 @@ class PictureDownloader {
     return response_picture;
   }
 
+  /// Écriture asynchrone : une synchronisation enregistre des centaines
+  /// d'affiches, et une écriture synchrone bloquerait le fil principal à chaque
+  /// fois (sensible sur le Mi TV Stick).
   Future<bool> _writeDataInFile(List<int> data_of_response) async {
     try {
-      final raf = this._filePath.openSync(mode: FileMode.write);
-      raf.writeFromSync(data_of_response);
-      await raf.close();
+      await this._filePath.writeAsBytes(data_of_response);
     } on FileSystemException catch (exception_filesystem) {
       debugPrint(
           "Save Image Failed : Une erreur est survenue lors de l'écriture des données dans le fichier -> $exception_filesystem");
       return false;
     }
-    debugPrint("save img is succees :");
+    BilanAffiches.uneDePlus();
     return true;
+  }
+}
+
+/// Une seule trace pour une série d'affiches enregistrées, au lieu d'une ligne
+/// par affiche (≈ 400 lignes lors d'une synchronisation, qui noyaient le
+/// journal et coûtaient du temps sur le stick). La trace part quand aucune
+/// affiche n'a été enregistrée depuis [silence]. Les échecs restent tracés un
+/// par un : ce sont eux qu'on veut lire.
+class BilanAffiches {
+  @visibleForTesting
+  static Duration silence = const Duration(seconds: 2);
+
+  static int _compte = 0;
+  static Timer? _minuteur;
+
+  static void uneDePlus() {
+    _compte++;
+    _minuteur?.cancel();
+    _minuteur = Timer(silence, _ecrire);
+  }
+
+  static void _ecrire() {
+    if (_compte == 0) return;
+    debugPrint('[Affiches] $_compte enregistrée${_compte > 1 ? 's' : ''}');
+    _compte = 0;
+    _minuteur = null;
   }
 }
