@@ -20,29 +20,49 @@ import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Helpers/Theme_Controller.dart';
 import 'package:unistream/Views/Splash/View_Splash.dart';
 
+/// Essai A/B du 20/12 : `--dart-define=WEBVIEW_UA_TV=true` rétablit l'ancien
+/// démarrage (WebView chargée dès l'ouverture, aussi sur TV).
+const bool _webviewUaSurTv = bool.fromEnvironment('WEBVIEW_UA_TV');
+
+/// Trace de durée d'une étape du démarrage : « [Démarrage] étape : N ms ».
+Future<T> _etape<T>(String nom, Future<T> Function() f) async {
+  final chrono = Stopwatch()..start();
+  final r = await f();
+  debugPrint('[Démarrage] $nom : ${chrono.elapsedMilliseconds} ms');
+  return r;
+}
+
 void main() async {
+  final total = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
   // PC : plein écran de la fenêtre depuis l'écran de lecture.
   if (CapacitesPlateforme.fenetre) await windowManager.ensureInitialized();
   // Android TV : pas de micro pour l'assistant (voir CapacitesPlateforme.voixEntree).
-  await CapacitesPlateforme.detecterTv();
+  await _etape('détection TV', CapacitesPlateforme.detecterTv);
   // Config passée au lancement (--dart-define-from-file=config.json) : sans
   // elle, l'appli bascule en silence sur la recherche du téléphone.
   debugPrint("[Config] ${ApiUnistreamConfig.resume()}");
   // Son d'ouverture : préparé pendant l'écran natif, en parallèle du reste.
-  final sonDemarrage = await SonDemarrage.charger();
+  final sonDemarrage = await _etape('son chargé', SonDemarrage.charger);
   final prechauffage = sonDemarrage.prechauffer();
-  await saveFilesIntoApp();
+  await _etape('fichiers de base', saveFilesIntoApp);
   // Pré-charge le User-Agent de la WebView (facultatif : launch() le fait aussi).
   // Lancé sans await pour ne pas retarder l'affichage. Seulement là où la
   // recherche sur l'appareil existe (sur PC, les liens viennent du serveur).
-  if (CapacitesPlateforme.rechercheAppareil) WebViewUserAgent.init();
+  // Pas sur TV : sur le Mi TV Stick, la WebView tourne dans le processus de
+  // l'appli et la charger à l'ouverture retardait la première image (mesure
+  // du 20/12, `--trace-startup`). launch() fera le travail au besoin.
+  if (CapacitesPlateforme.rechercheAppareil && (!CapacitesPlateforme.tv || _webviewUaSurTv)) {
+    WebViewUserAgent.init();
+  }
   // Thème choisi par l'utilisateur, lu avant le premier affichage
   // (sinon l'appli s'ouvrirait en clair puis basculerait).
-  final themeController = await ThemeController.charger();
+  final themeController = await _etape('thème', ThemeController.charger);
   // Attente du son bornée : s'il n'est pas prêt à temps, l'appli s'ouvre sans
   // lui plutôt que d'allonger l'écran natif.
-  await prechauffage.timeout(SonDemarrage.attenteMax, onTimeout: () {});
+  await _etape('attente du son', () => prechauffage.timeout(SonDemarrage.attenteMax, onTimeout: () {}));
+  debugPrint('[Démarrage] avant runApp : ${total.elapsedMilliseconds} ms'
+      '${CapacitesPlateforme.tv && !_webviewUaSurTv ? ' (WebView non chargée à l\'ouverture)' : ''}');
   runApp(MultiProvider(
     providers: [
       ChangeNotifierProvider<ThemeController>.value(value: themeController),
