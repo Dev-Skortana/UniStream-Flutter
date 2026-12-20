@@ -53,6 +53,20 @@ class PresentationRecherche {
     ];
   }
 
+  /// Versions trouvées à l'instant (point indigo sur leur puce, variante A du 20/12) : les fiches rendues
+  /// par les sites que l'index n'avait pas déjà montrées. Clés « id_site|chemin ».
+  static Set<String> versionsNouvelles(List<GroupeOeuvre> index, EtatRecherche? etat) {
+    if (etat == null || etat.fiches.isEmpty) return const {};
+    final dejaVues = {for (final g in index) for (final v in g.versions) v.cle};
+    return {for (final f in etat.fiches) if (!dejaVues.contains(f.cle)) f.cle};
+  }
+
+  /// La légende du point n'est utile que s'il marque une version sur une carte de l'index : sur une carte
+  /// « trouvé à l'instant », l'étiquette dit déjà tout.
+  static bool legendePoint(List<GroupeOeuvre> affiches, Set<String> nouvelles) =>
+      nouvelles.isNotEmpty &&
+      affiches.any((g) => !g.trouveeSurSites && g.versions.any((v) => nouvelles.contains(v.cle)));
+
   /// Nombre de fiches rendues par un site (à côté de son nom dans la progression).
   static int fichesDuSite(EtatRecherche e, String idSite) => e.fiches.where((f) => f.idSite == idSite).length;
 

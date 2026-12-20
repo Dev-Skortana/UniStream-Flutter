@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:unistream/Models/Ajout_Oeuvre.dart';
 import 'package:unistream/Models/Recherche_Sites.dart';
 import 'package:unistream/Services/Features/Recherche/Presentation_Recherche.dart';
@@ -20,6 +21,22 @@ import 'package:unistream/Views/Helpers/Theme.dart';
     Theme.of(context).brightness == Brightness.dark
         ? (fond: const Color(0xFF35241F), texte: const Color(0xFFFFC2A6))
         : (fond: const Color(0xFFFFE4D8), texte: const Color(0xFF6B2E14));
+
+/// Marque d'une version trouvée à l'instant : un point de l'accent, après le libellé de la puce
+/// (canevas « Chercher partout », rangée F, variante A retenue le 20/12 ; un contour se confondait
+/// avec le focus de la télécommande).
+class PointNouveau extends StatelessWidget {
+  const PointNouveau({super.key});
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+        child: Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary, shape: BoxShape.circle),
+        ),
+      );
+}
 
 /// Écran B : la recherche en cours, un site par point, annulable.
 class ProgressionSites extends StatelessWidget {
@@ -106,12 +123,16 @@ class ResumeSites extends StatelessWidget {
 
   /// Recherche annulée par l'utilisateur : la reprendre.
   final VoidCallback onRelancer;
+
+  /// « • = version trouvée à l'instant », quand le point marque une version d'une carte de l'index.
+  final bool legendePoint;
   const ResumeSites({
     super.key,
     required this.etat,
     required this.reessaiPossibleA,
     required this.onReessayer,
     required this.onRelancer,
+    this.legendePoint = false,
   });
 
   @override
@@ -132,10 +153,22 @@ class ResumeSites extends StatelessWidget {
           Icon(trouve ? Icons.check : Icons.language, size: 16, color: couleurs.texte),
           const SizedBox(width: 10),
           Expanded(
-            child: Text.rich(TextSpan(style: style, children: [
-              TextSpan(text: fort, style: const TextStyle(fontWeight: FontWeight.w700)),
-              TextSpan(text: detail),
-            ])),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text.rich(TextSpan(style: style, children: [
+                TextSpan(text: fort, style: const TextStyle(fontWeight: FontWeight.w700)),
+                TextSpan(text: detail),
+              ])),
+              if (legendePoint)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const PointNouveau(),
+                    const SizedBox(width: 6),
+                    Text('= version trouvée à l\'instant',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: c.onSurfaceVariant)),
+                  ]),
+                ),
+            ]),
           ),
           if (annulee)
             TextButton(onPressed: onRelancer, child: const Text('Reprendre'))
@@ -155,12 +188,17 @@ class BoutonReessayer extends StatefulWidget {
   final DateTime? possibleA;
   final VoidCallback onPressed;
   final bool discret;
+
+  /// Sur TV : le bouton garde le focus même grisé (l'écran « Introuvable » le lui donne d'office, alors
+  /// que le bouton attend encore ses 30 s). OK ne fait rien tant que le décompte n'est pas fini.
+  final FocusNode? focusNode;
   const BoutonReessayer({
     super.key,
     required this.libelle,
     required this.possibleA,
     required this.onPressed,
     this.discret = false,
+    this.focusNode,
   });
 
   @override
@@ -206,10 +244,40 @@ class _BoutonReessayerState extends State<BoutonReessayer> {
     final pret = s <= 0;
     final texte = Text(pret ? widget.libelle : '${widget.libelle} ($s s)');
     final action = pret ? widget.onPressed : null;
-    return widget.discret
+    final Widget bouton = widget.discret
         ? TextButton(onPressed: action, child: texte)
         : FilledButton(onPressed: action, child: texte);
+    final noeud = widget.focusNode;
+    if (noeud == null) return bouton;
+    // Un bouton désactivé ne peut pas avoir le focus : c'est ce Focus qui le porte, le bouton n'en prend plus.
+    return Focus(
+      focusNode: noeud,
+      onKeyEvent: (_, e) {
+        if (e is! KeyDownEvent || !_touchesValider.contains(e.logicalKey)) return KeyEventResult.ignored;
+        if (pret) widget.onPressed();
+        return KeyEventResult.handled;
+      },
+      child: Builder(builder: (context) {
+        final bool focus = Focus.of(context).hasFocus;
+        return Container(
+          foregroundDecoration: focus
+              ? BoxDecoration(
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: Theme.of(context).colorScheme.primary, width: 3))
+              : null,
+          child: ExcludeFocus(child: bouton),
+        );
+      }),
+    );
   }
+
+  static const _touchesValider = {
+    LogicalKeyboardKey.select,
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.gameButtonA,
+    LogicalKeyboardKey.space,
+  };
 }
 
 /// Écran D : rien trouvé. Dire ce qui a été cherché, distinguer « rien » de « pas de réponse », et proposer
@@ -222,6 +290,10 @@ class IntrouvableSites extends StatelessWidget {
   final DateTime? reessaiPossibleA;
   final VoidCallback onReessayer;
   final ValueChanged<String> onChercher;
+
+  /// Pour donner le focus d'office (TV) : à « Réessayer », sinon à « Chercher « autre titre » ».
+  final FocusNode? focusReessai;
+  final FocusNode? focusAutreTitre;
   const IntrouvableSites({
     super.key,
     required this.etat,
@@ -229,6 +301,8 @@ class IntrouvableSites extends StatelessWidget {
     required this.reessaiPossibleA,
     required this.onReessayer,
     required this.onChercher,
+    this.focusReessai,
+    this.focusAutreTitre,
   });
 
   @override
@@ -259,7 +333,8 @@ class IntrouvableSites extends StatelessWidget {
         BoutonReessayer(
             libelle: PresentationRecherche.libelleReessai(etat),
             possibleA: reessaiPossibleA,
-            onPressed: onReessayer),
+            onPressed: onReessayer,
+            focusNode: focusReessai),
       ],
       if (oeuvre != null) ...[const SizedBox(height: 14), _oeuvreConnue(context, oeuvre)],
     ]);
@@ -308,6 +383,7 @@ class IntrouvableSites extends StatelessWidget {
         if (autre != null) ...[
           const SizedBox(height: 10),
           OutlinedButton.icon(
+            focusNode: focusAutreTitre,
             onPressed: () => onChercher(autre),
             icon: const Icon(Icons.search, size: 18),
             label: Text('Chercher « $autre »', overflow: TextOverflow.ellipsis),
