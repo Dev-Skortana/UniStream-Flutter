@@ -17,4 +17,10 @@ void main() {
     expect(MiseEnPage.railEtendu(1024), isFalse);
     expect(MiseEnPage.railEtendu(1440), isTrue);
   });
+
+  test('page en une colonne : 16 sur téléphone, centrée au-delà de 840', () {
+    expect(MiseEnPage.marge(390), 16);
+    expect(MiseEnPage.marge(860), 16);
+    expect(MiseEnPage.marge(1572), 366); // fenêtre de PC : il reste 840 au contenu
+  });
 }

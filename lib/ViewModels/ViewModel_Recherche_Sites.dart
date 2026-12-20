@@ -116,9 +116,10 @@ class ViewmodelRechercheSites {
     saisieValidee.value = q;
     refus.value = null;
     reessaiPossibleA.value = null;
-    if (!RegleSaisie.valable(q)) {
+    final motif = RegleSaisie.motifRefus(q);
+    if (motif != null) {
       etat.value = null;
-      refus.value = 'Saisis au moins 2 caractères.';
+      refus.value = motif;
       return;
     }
     etat.value = EtatRecherche(saisie: q);
@@ -194,6 +195,7 @@ class ViewmodelRechercheSites {
       return min <= 1 ? 'Trop de recherches : réessaie dans une minute.' : 'Trop de recherches : réessaie dans $min min.';
     }
     if (e.statut == 401) return 'Le serveur a refusé la clé de l\'appli.';
+    if (e.statut == 422) return 'Le serveur ne peut pas chercher ce texte : essaie avec le titre en lettres ou en chiffres.';
     return 'Le serveur UniStream ne répond pas.';
   }
 

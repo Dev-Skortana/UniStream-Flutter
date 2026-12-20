@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:unistream/Views/Helpers/Mise_En_Page.dart';
 import 'package:unistream/Views/Templates/Bouton_Theme.dart';
 import 'package:unistream/Views/Templates/Rangee_Puces.dart';
+import 'package:unistream/Views/Templates/Recherche_Sites_Widgets.dart';
 import 'package:unistream/Views/Templates/Saisie_Tv.dart';
 import 'package:gathering_datas_videos_from_web/gathering_datas_videos_from_web.dart';
 import 'package:unistream/Models/Ajout_Oeuvre.dart';
+import 'package:unistream/Services/Features/Recherche/Presentation_Recherche.dart';
+import 'package:unistream/Services/Features/Recherche/Source_Recherche.dart';
 import 'package:unistream/ViewModels/ViewModel_Ajout_Oeuvre.dart';
 
-/// Écran « Ajouter depuis le serveur » : rechercher une œuvre dans l'index, choisir la version (site, VF/VOSTFR),
-/// vérifier ce qui sera ajouté, puis l'ajouter. Toute la logique est dans ViewmodelAjoutOeuvre.
+/// Écran « Ajouter » : rechercher une œuvre dans l'index et, s'il est pauvre, sur les sites ; choisir la version
+/// (site, VF/VOSTFR), vérifier ce qui sera ajouté, puis l'ajouter. Une seule liste, d'où que viennent les œuvres.
+/// Toute la logique est dans ViewmodelAjoutOeuvre.
 class ViewAjoutOeuvre extends StatefulWidget {
   /// Recherche lancée à l'ouverture (bouton « Ajouter » de l'assistant) ; l'utilisateur choisit
   /// ensuite la version et confirme, comme d'habitude.
@@ -18,10 +23,9 @@ class ViewAjoutOeuvre extends StatefulWidget {
   State<ViewAjoutOeuvre> createState() => ViewAjoutOeuvreState();
 }
 
-class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProviderStateMixin {
+class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
   late final Future<ViewmodelAjoutOeuvre> _viewmodel;
   ViewmodelAjoutOeuvre? _vm;
-  late final TabController _onglets = TabController(length: 2, vsync: this); // état d'affichage : reste dans la vue
   final _recherche = TextEditingController();
   final _titre = TextEditingController();
   String? _cleAffichee; // version dont le titre est dans _titre
@@ -45,7 +49,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
       final q = widget.rechercheInitiale?.trim();
       if (q != null && q.isNotEmpty) {
         _recherche.text = q;
-        vm.rechercher(q);
+        vm.valider(q);
       }
     });
   }
@@ -53,7 +57,6 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
   @override
   void dispose() {
     _vm?.dispose();
-    _onglets.dispose();
     _recherche.dispose();
     _titre.dispose();
     super.dispose();
@@ -70,9 +73,9 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Ajouter depuis le serveur · v4.6'),
+        title: const Text('Ajouter'),
         actions: const [BoutonTheme()],
-      ), // marqueur de version
+      ),
       body: FutureBuilder<ViewmodelAjoutOeuvre>(
         future: _viewmodel,
         builder: (context, snapshot) {
@@ -86,7 +89,9 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
           return ListenableBuilder(
             listenable: Listenable.merge([
               vm.occupe, vm.chercheEnCours, vm.etape, vm.erreur, vm.intitule, vm.groupes, vm.bibliotheque,
-              vm.filtres, vm.apercu, vm.peutRelier,
+              vm.filtres, vm.apercu, vm.peutRelier, vm.languesApprises, vm.saisieIndex,
+              vm.sites.saisieValidee, vm.sites.etat, vm.sites.refus, vm.sites.reessaiPossibleA,
+              DisponibiliteRecherche.disponible,
               _recherche, // bouton « effacer » : visible dès qu'il y a du texte
             ]),
             builder: (context, _) => _contenu(context, vm),
@@ -96,18 +101,21 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
     );
   }
 
+  /// Sur PC, tablette et TV, la page reste une colonne centrée au lieu de s'étirer.
+  double _marge(BuildContext context) => MiseEnPage.marge(MediaQuery.sizeOf(context).width);
+
   Widget _contenu(BuildContext context, ViewmodelAjoutOeuvre vm) {
     final occupe = vm.occupe.value;
+    final marge = _marge(context);
     final a = vm.apercu.value;
     if (a == null) _cleAffichee = null;
     if (a != null && a.version.cle != _cleAffichee) {
       _cleAffichee = a.version.cle;
       _titre.text = a.titre;
     }
-    final (aAjouter, presentes) = vm.onglets;
     return Column(children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        padding: EdgeInsets.fromLTRB(marge, 12, marge, 0),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (!vm.apiConfiguree)
             const ListTile(
@@ -122,17 +130,19 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
             libelleValider: 'Chercher',
             actif: !occupe,
             onChanged: vm.saisir,
-            onValider: vm.rechercher,
-            rayon: BorderRadius.circular(4),
+            onValider: vm.valider,
+            rayon: BorderRadius.circular(16),
             champ: TextField(
             controller: _recherche,
             enabled: !occupe,
             textInputAction: TextInputAction.search,
             onChanged: vm.saisir,
-            onSubmitted: vm.rechercher,
+            onSubmitted: vm.valider,
             decoration: InputDecoration(
-              labelText: 'Titre à chercher',
-              border: const OutlineInputBorder(),
+              hintText: 'Titre à chercher',
+              filled: true,
+              fillColor: Theme.of(context).colorScheme.surfaceContainer,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
               prefixIcon: const Icon(Icons.search),
               suffixIcon: _recherche.text.isEmpty
                   ? null
@@ -150,7 +160,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
       ),
       const SizedBox(height: 4),
       // bord à bord, comme dans la Bibliothèque : la rangée défile sous les marges
-      _filtres(vm, occupe),
+      _filtres(vm, occupe, marge),
       SizedBox(height: 4, child: vm.chercheEnCours.value ? const LinearProgressIndicator() : null),
       if (vm.erreur.value != null)
         ListTile(
@@ -159,25 +169,13 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
             title: Text(vm.erreur.value!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
       if (occupe) ListTile(dense: true, leading: const CircularProgressIndicator(), title: Text(vm.etape.value ?? '')),
       if (a != null)
-        Expanded(child: ListView(padding: const EdgeInsets.all(16), children: [_apercu(context, vm, a, occupe)]))
+        Expanded(child: ListView(
+                padding: EdgeInsets.symmetric(horizontal: marge, vertical: 16),
+                children: [_apercu(context, vm, a, occupe)]))
       else ...[
-        if (vm.intitule.value != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(vm.intitule.value!, style: Theme.of(context).textTheme.labelLarge)),
-          ),
-        TabBar(controller: _onglets, tabs: [
-          Tab(text: 'À ajouter (${aAjouter.length})'),
-          Tab(text: 'Dans ma bibliothèque (${presentes.length})'),
-        ]),
-        Expanded(
-          child: TabBarView(controller: _onglets, children: [
-            _liste(vm, aAjouter, occupe, 'Rien à ajouter ici'),
-            _liste(vm, presentes, occupe, 'Aucune de ces œuvres n\'est dans ta bibliothèque'),
-          ]),
-        ),
+        _intitule(context, vm),
+        Expanded(child: _liste(context, vm, occupe)),
+        if (vm.proposerSites) _lienSites(context, vm),
       ],
     ]);
   }
@@ -186,12 +184,12 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
   /// Bibliothèque. Dès qu'un filtre est actif, « n filtres ✕ » s'affiche en
   /// tête : visible même si les puces cochées sont hors de l'écran.
   /// Une langue ou une catégorie inconnue reste affichée (voir FiltresAjout).
-  Widget _filtres(ViewmodelAjoutOeuvre vm, bool occupe) {
+  Widget _filtres(ViewmodelAjoutOeuvre vm, bool occupe, double marge) {
     final f = vm.filtres.value;
     final int n = f.langues.length + f.categories.length + f.familles.length;
     Widget puce(String libelle, bool choisi, VoidCallback action) => FilterChip(
         label: Text(libelle), selected: choisi, onSelected: occupe ? null : (_) => action());
-    return RangeePuces(children: [
+    return RangeePuces(marge: marge, children: [
       if (n > 0)
         InputChip(
           label: Text(n == 1 ? '1 filtre' : '$n filtres'),
@@ -214,42 +212,126 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
     ]);
   }
 
-  Widget _liste(ViewmodelAjoutOeuvre vm, List<GroupeOeuvre> groupes, bool occupe, String vide) {
-    if (groupes.isEmpty) {
-      return Center(
+  /// « Résultats pour « dandadan » ». Pendant qu'une recherche sur les sites est affichée, le champ peut dire autre
+  /// chose : l'écran rappelle alors de quelle saisie viennent les résultats, et propose de valider la nouvelle.
+  Widget _intitule(BuildContext context, ViewmodelAjoutOeuvre vm) {
+    final texte = vm.intitule.value;
+    if (texte == null) return const SizedBox.shrink();
+    final nouvelle = _recherche.text.trim();
+    final modifiee = nouvelle.isNotEmpty && vm.sites.saisieModifiee(nouvelle);
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: _marge(context), vertical: 4),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Text(texte,
+              style: Theme.of(context)
+                  .textTheme
+                  .labelLarge
+                  ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          if (modifiee)
+            TextButton(onPressed: () => vm.valider(nouvelle), child: Text('Valider pour chercher « $nouvelle »')),
+        ]),
+      ),
+    );
+  }
+
+  /// Écran A : l'index a répondu, mais ce n'est peut-être pas l'œuvre cherchée.
+  Widget _lienSites(BuildContext context, ViewmodelAjoutOeuvre vm) {
+    final c = Theme.of(context).colorScheme;
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: EdgeInsets.symmetric(horizontal: _marge(context)),
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: c.outlineVariant))),
+        child: Row(children: [
+          Expanded(
+            child: Text('Pas ce que tu cherches ?',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant)),
+          ),
+          TextButton.icon(
+            onPressed: vm.chercherSurLesSites,
+            icon: const Icon(Icons.language, size: 18),
+            label: const Text('Chercher sur les sites'),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  /// Une seule liste : l'état de la recherche sur les sites, puis les œuvres. L'état fait partie de la liste
+  /// (et défile avec elle) : en paysage, clavier ouvert, il ne resterait sinon aucune place pour les résultats.
+  Widget _liste(BuildContext context, ViewmodelAjoutOeuvre vm, bool occupe) {
+    final groupes = vm.resultats;
+    final etat = vm.sites.etat.value;
+    final refus = vm.sites.refus.value;
+    final introuvable = PresentationRecherche.introuvable(etat, vm.meilleurScoreIndex);
+    final elements = <Widget>[
+      if (refus != null) _refus(context, refus),
+      if (etat != null)
+        if (!etat.terminee)
+          ProgressionSites(
+              etat: etat,
+              saisieModifiee: vm.sites.saisieModifiee(_recherche.text),
+              onAnnuler: vm.sites.annuler)
+        else if (introuvable)
+          IntrouvableSites(
+              etat: etat,
+              suggestions: groupes.isNotEmpty,
+              reessaiPossibleA: vm.sites.reessaiPossibleA.value,
+              onReessayer: vm.sites.reessayer,
+              onChercher: (titre) {
+                _recherche.text = titre;
+                vm.valider(titre);
+              })
+        else
+          ResumeSites(
+              etat: etat,
+              reessaiPossibleA: vm.sites.reessaiPossibleA.value,
+              onReessayer: vm.sites.reessayer,
+              onRelancer: () => vm.sites.chercher(etat.saisie)),
+      if (etat != null && !etat.terminee && etat.fiches.isEmpty) const CarteAttendue(),
+    ];
+    // Les correspondances partielles (milieu / fin de mot) arrivent du serveur APRÈS les autres : un simple
+    // intertitre les sépare, sans rien déplacer de ce qui est au-dessus.
+    final premierePartielle = groupes.indexWhere((g) => g.partielle && !g.trouveeSurSites);
+    for (final (i, g) in groupes.indexed) {
+      if (i == premierePartielle) {
+        elements.add(_intertitre(context, 'Autres correspondances (${groupes.length - i})'));
+      }
+      elements.add(_groupe(context, vm, g, occupe));
+    }
+    if (groupes.isEmpty && !introuvable && (etat == null || etat.terminee)) elements.add(_vide(vm));
+    return ListView.separated(
+      padding: EdgeInsets.fromLTRB(_marge(context), 4, _marge(context), 16),
+      itemCount: elements.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (_, i) => elements[i],
+    );
+  }
+
+  Widget _vide(ViewmodelAjoutOeuvre vm) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 48),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(vm.chercheEnCours.value ? 'Recherche…' : vide),
-          // un onglet vide à cause des filtres doit le dire, sinon on croit que le serveur n'a rien
+          Text(vm.chercheEnCours.value ? 'Recherche…' : 'Aucune œuvre ne correspond.', textAlign: TextAlign.center),
+          // une liste vide à cause des filtres doit le dire, sinon on croit que le serveur n'a rien
           if (vm.filtres.value.actifs && !vm.chercheEnCours.value)
             TextButton(onPressed: vm.effacerFiltres, child: const Text('Effacer les filtres')),
         ]),
       );
-    }
-    // Les correspondances partielles (milieu / fin de mot) arrivent du serveur APRÈS les autres : un simple
-    // intertitre les sépare, sans rien déplacer de ce qui est au-dessus.
-    final premierePartielle = groupes.indexWhere((g) => g.partielle);
-    final elements = <Object>[
-      for (final (i, g) in groupes.indexed) ...[
-        if (i == premierePartielle) 'Autres correspondances (${groupes.length - i})',
-        g,
-      ]
-    ];
-    return ListView.separated(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: elements.length,
-      separatorBuilder: (_, i) =>
-          elements[i] is String || (i + 1 < elements.length && elements[i + 1] is String)
-              ? const SizedBox.shrink()
-              : const Divider(height: 1),
-      itemBuilder: (context, i) {
-        final e = elements[i];
-        return e is GroupeOeuvre ? _groupe(context, vm, e, occupe) : _intertitre(context, e as String);
-      },
+
+  Widget _refus(BuildContext context, String texte) {
+    final couleurs = couleursMuet(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(color: couleurs.fond, borderRadius: BorderRadius.circular(14)),
+      child: Text('Recherche sur les sites impossible. $texte',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: couleurs.texte)),
     );
   }
 
   Widget _intertitre(BuildContext context, String texte) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+        padding: const EdgeInsets.fromLTRB(0, 8, 0, 0),
         child: Row(children: [
           Text(texte, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Theme.of(context).hintColor)),
           const SizedBox(width: 8),
@@ -259,45 +341,74 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> with SingleTickerProvi
 
   /// Une œuvre, ses versions en puces : un seul toucher pour choisir (✓ = déjà dans la bibliothèque).
   Widget _groupe(BuildContext context, ViewmodelAjoutOeuvre vm, GroupeOeuvre g, bool occupe) {
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
     final affiche = g.versions.map((v) => v.urlPoster).whereType<String>().firstOrNull;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: c.surfaceContainer, borderRadius: BorderRadius.circular(20)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _vignette(affiche, 48),
-        const SizedBox(width: 12),
+        AfficheOeuvre(url: affiche, titre: g.titreOeuvre),
+        const SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(g.titreOeuvre, style: Theme.of(context).textTheme.titleSmall),
+            if (g.trouveeSurSites)
+              _etiquette(context, 'TROUVÉ À L\'INSTANT', (fond: c.primaryContainer, texte: c.onPrimaryContainer))
+            else if (vm.dansBibliotheque(g))
+              _etiquette(context, 'DANS TA BIBLIOTHÈQUE', couleursTrouve(context)),
+            Text(g.titreOeuvre, style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w700)),
             if (vm.titreTrouve(g) case final trouve?)
-              Text('trouvé : $trouve',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(fontStyle: FontStyle.italic)),
-            Text(libelleFamille(g.famille, g.nature), style: Theme.of(context).textTheme.bodySmall),
-            const SizedBox(height: 4),
-            Wrap(spacing: 6, runSpacing: 4, children: [
-              for (final v in g.versions)
-                // présente par son titre mais œuvre non reliée : la puce s'ouvre pour proposer « Relier »
-                vm.possedee(v) && !vm.bibliotheque.value.oeuvres.contains(g.idOeuvre)
-                    ? ActionChip(
-                        avatar: const Icon(Icons.link_off, size: 16),
-                        label: Text(vm.libelleVersion(v, g)),
-                        visualDensity: VisualDensity.compact,
-                        tooltip: '${v.titre} : dans la bibliothèque, pas relié au serveur',
-                        onPressed: occupe ? null : () => vm.choisir(v))
-                    : vm.possedee(v)
-                    ? Chip(
-                        avatar: const Icon(Icons.check, size: 16),
-                        label: Text(vm.libelleVersion(v, g)),
-                        visualDensity: VisualDensity.compact)
-                    : ActionChip(
-                        label: Text(vm.libelleVersion(v, g)),
-                        visualDensity: VisualDensity.compact,
-                        tooltip: v.titre,
-                        onPressed: occupe ? null : () => vm.choisir(v)),
-            ]),
+              Text('trouvé : $trouve', style: t.bodySmall?.copyWith(fontStyle: FontStyle.italic)),
+            const SizedBox(height: 2),
+            Text([libelleFamille(g.famille, g.nature), if (g.annee != null) '${g.annee}'].join(' · '),
+                style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 6, runSpacing: 4, children: [for (final v in g.versions) _puce(context, vm, g, v, occupe)]),
           ]),
         ),
       ]),
     );
+  }
+
+  Widget _etiquette(BuildContext context, String texte, ({Color fond, Color texte}) couleurs) => Container(
+        margin: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+        decoration: BoxDecoration(color: couleurs.fond, borderRadius: BorderRadius.circular(10)),
+        child: Text(texte,
+            style: Theme.of(context)
+                .textTheme
+                .labelSmall
+                ?.copyWith(color: couleurs.texte, fontWeight: FontWeight.w700, letterSpacing: .4)),
+      );
+
+  /// Une version : ✓ déjà dans la bibliothèque, lien barré si elle n'est pas reliée au serveur, sinon + pour ajouter.
+  Widget _puce(BuildContext context, ViewmodelAjoutOeuvre vm, GroupeOeuvre g, VersionTrouvee v, bool occupe) {
+    final libelle = Text(vm.libelleVersion(v, g));
+    if (!vm.possedee(v)) {
+      return ActionChip(
+          avatar: const Icon(Icons.add, size: 18),
+          label: libelle,
+          shape: const StadiumBorder(),
+          tooltip: v.titre,
+          onPressed: occupe ? null : () => vm.choisir(v));
+    }
+    // présente par son titre mais œuvre non reliée : la puce s'ouvre pour proposer « Relier »
+    if (!vm.bibliotheque.value.oeuvres.contains(v.idOeuvre)) {
+      return ActionChip(
+          avatar: const Icon(Icons.link_off, size: 18),
+          label: libelle,
+          shape: const StadiumBorder(),
+          tooltip: '${v.titre} : dans la bibliothèque, pas relié au serveur',
+          onPressed: occupe ? null : () => vm.choisir(v));
+    }
+    final couleurs = couleursTrouve(context);
+    return Chip(
+        avatar: Icon(Icons.check, size: 18, color: couleurs.texte),
+        label: libelle,
+        labelStyle: TextStyle(color: couleurs.texte),
+        backgroundColor: couleurs.fond,
+        side: BorderSide.none,
+        shape: const StadiumBorder());
   }
 
   Widget _vignette(String? url, double largeur) => SizedBox(

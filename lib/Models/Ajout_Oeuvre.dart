@@ -77,7 +77,16 @@ class GroupeOeuvre {
   final String titreOeuvre;
   final String famille;
   final List<VersionTrouvee> versions;
-  GroupeOeuvre(this.idOeuvre, this.titreOeuvre, this.famille, this.versions);
+  /// Année du catalogue, connue seulement après une recherche sur les sites.
+  final int? annee;
+  /// Absente des résultats de l'index, trouvée par la recherche sur les sites.
+  final bool trouveeSurSites;
+  GroupeOeuvre(this.idOeuvre, this.titreOeuvre, this.famille, this.versions, {this.annee, this.trouveeSurSites = false});
+
+  GroupeOeuvre copier({List<VersionTrouvee>? versions, int? annee}) =>
+      GroupeOeuvre(idOeuvre, titreOeuvre, famille, versions ?? this.versions,
+          annee: annee ?? this.annee, trouveeSurSites: trouveeSurSites);
+
   int get meilleurScore => versions.map((v) => v.score).fold(0, (a, b) => a > b ? a : b);
   String? get nature => versions.map((v) => v.nature).whereType<String>().firstOrNull;
 

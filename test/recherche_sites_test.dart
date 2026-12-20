@@ -68,6 +68,21 @@ void main() {
       expect(RegleSaisie.valable(' ab '), isTrue);
       expect(RegleSaisie.valable('x' * 101), isFalse);
     });
+
+    test('saisie sans lettre ni chiffre refusée avant le serveur, toutes écritures acceptées', () {
+      expect(RegleSaisie.motifRefus('???'), contains('lettre'));
+      expect(RegleSaisie.motifRefus(' -- '), contains('lettre'));
+      expect(RegleSaisie.motifRefus('ルパンゼロ'), isNull);
+      expect(RegleSaisie.motifRefus('86'), isNull);
+      expect(RegleSaisie.motifRefus('a'), 'Saisis au moins 2 caractères.');
+      expect(RegleSaisie.valable('ダンダダン'), isTrue);
+    });
+
+    test('422 du serveur : message de saisie, pas « ne répond pas »', () {
+      final m = ViewmodelRechercheSites.messageRefus(ApiUnistreamException('saisie', statut: 422));
+      expect(m, contains('lettres'));
+      expect(m, isNot(contains('ne répond pas')));
+    });
   });
 
   group('AssembleurRecherche', () {
