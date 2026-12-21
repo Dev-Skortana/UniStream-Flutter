@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:unistream/Views/Helpers/Defilement_Focus.dart';
 import 'package:unistream/Views/Helpers/Mise_En_Page.dart';
 import 'package:unistream/Views/Templates/Bouton_Theme.dart';
 import 'package:unistream/Views/Templates/Rangee_Puces.dart';
@@ -6,6 +7,7 @@ import 'package:unistream/Views/Templates/Recherche_Sites_Widgets.dart';
 import 'package:unistream/Views/Templates/Saisie_Tv.dart';
 import 'package:gathering_datas_videos_from_web/gathering_datas_videos_from_web.dart';
 import 'package:unistream/Models/Ajout_Oeuvre.dart';
+import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 import 'package:unistream/Services/Features/Recherche/Presentation_Recherche.dart';
 import 'package:unistream/Services/Features/Recherche/Source_Recherche.dart';
 import 'package:unistream/ViewModels/ViewModel_Ajout_Oeuvre.dart';
@@ -29,6 +31,17 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
   final _recherche = TextEditingController();
   final _titre = TextEditingController();
   String? _cleAffichee; // version dont le titre est dans _titre
+
+  // TV : écran « Introuvable », focus donné d'office une fois par recherche (maquette TV3)
+  final _focusReessai = FocusNode(debugLabel: 'Réessayer');
+  final _focusAutreTitre = FocusNode(debugLabel: 'Chercher un autre titre');
+  String? _introuvableFocalise;
+  final _defilement = ScrollController();
+
+  // Rangée « œuvres trouvées sur les sites » : ouverte ou repliée, choisi à chaque nouvelle recherche
+  String? _trouveesPour;
+  bool _trouveesOuvertes = true;
+  int _nbCartes = 0;
 
   static const Map<EnumerationFulltypeVideo, String> _libelles = {
     EnumerationFulltypeVideo.Film_Film: 'Film',
@@ -59,6 +72,9 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
     _vm?.dispose();
     _recherche.dispose();
     _titre.dispose();
+    _focusReessai.dispose();
+    _focusAutreTitre.dispose();
+    _defilement.dispose();
     super.dispose();
   }
 
@@ -69,11 +85,35 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
     vm.message.value = null;
   }
 
+  /// Retour (geste, touche, télécommande) : ferme d'abord l'aperçu, puis, sur TV, arrête la recherche sur les
+  /// sites en cours (maquette TV : Retour annule) ; sinon quitte l'écran.
+  void _retour() {
+    final vm = _vm;
+    if (vm != null && vm.apercu.value != null && !vm.occupe.value) {
+      vm.fermerApercu();
+    } else if (vm != null && CapacitesPlateforme.tv && vm.sites.enCours) {
+      debugPrint('[Retour] ajout : recherche sur les sites arrêtée');
+      vm.sites.annuler();
+    } else {
+      Navigator.of(context).pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (dejaFait, _) {
+        if (!dejaFait) _retour();
+      },
+      child: _ecran(context),
+    );
+  }
+
+  Widget _ecran(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Ajouter'),
+        title: const Text('Ajouter une œuvre'),
         actions: const [BoutonTheme()],
       ),
       body: FutureBuilder<ViewmodelAjoutOeuvre>(
@@ -266,17 +306,31 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
     final etat = vm.sites.etat.value;
     final refus = vm.sites.refus.value;
     final introuvable = PresentationRecherche.introuvable(etat, vm.meilleurScoreIndex);
+    final nouvelles = PresentationRecherche.versionsNouvelles(vm.groupes.value, etat);
+    if (introuvable && CapacitesPlateforme.tv && _introuvableFocalise != etat!.saisie) {
+      _introuvableFocalise = etat.saisie;
+      final noeud = etat.injoignables > 0 ? _focusReessai : _focusAutreTitre;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && noeud.context != null) noeud.requestFocus();
+      });
+    }
+    // Chaque élément porte une clé : sur TV, une œuvre trouvée sur les sites s'insère EN TÊTE de liste ; sans
+    // clé, la liste réutiliserait les éléments par position et le focus passerait d'une œuvre à une autre.
     final elements = <Widget>[
-      if (refus != null) _refus(context, refus),
+      if (refus != null) KeyedSubtree(key: const ValueKey('refus'), child: _refus(context, refus)),
       if (etat != null)
         if (!etat.terminee)
           ProgressionSites(
+              key: const ValueKey('etat'),
               etat: etat,
               saisieModifiee: vm.sites.saisieModifiee(_recherche.text),
               onAnnuler: vm.sites.annuler)
         else if (introuvable)
           IntrouvableSites(
+              key: const ValueKey('etat'),
               etat: etat,
+              focusReessai: _focusReessai,
+              focusAutreTitre: _focusAutreTitre,
               suggestions: groupes.isNotEmpty,
               reessaiPossibleA: vm.sites.reessaiPossibleA.value,
               onReessayer: vm.sites.reessayer,
@@ -286,28 +340,69 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
               })
         else
           ResumeSites(
+              key: const ValueKey('etat'),
               etat: etat,
+              legendePoint: PresentationRecherche.legendePoint(groupes, nouvelles),
+              index: vm.groupes.value,
               reessaiPossibleA: vm.sites.reessaiPossibleA.value,
               onReessayer: vm.sites.reessayer,
               onRelancer: () => vm.sites.chercher(etat.saisie)),
-      if (etat != null && !etat.terminee && etat.fiches.isEmpty) const CarteAttendue(),
+      if (etat != null && !etat.terminee && etat.fiches.isEmpty) const CarteAttendue(key: ValueKey('attendue')),
     ];
     // Les correspondances partielles (milieu / fin de mot) arrivent du serveur APRÈS les autres : un simple
     // intertitre les sépare, sans rien déplacer de ce qui est au-dessus.
     final premierePartielle = groupes.indexWhere((g) => g.partielle && !g.trouveeSurSites);
-    for (final (i, g) in groupes.indexed) {
-      if (i == premierePartielle) {
-        elements.add(_intertitre(context, 'Autres correspondances (${groupes.length - i})'));
-      }
-      elements.add(_groupe(context, vm, g, occupe));
+    final nbTrouvees = groupes.where((g) => g.trouveeSurSites).length;
+    if (etat != null && _trouveesPour != etat.saisie) {
+      _trouveesPour = etat.saisie;
+      _trouveesOuvertes = PresentationRecherche.trouveesOuvertesParDefaut(vm.meilleurScoreIndex);
     }
-    if (groupes.isEmpty && !introuvable && (etat == null || etat.terminee)) elements.add(_vide(vm));
-    return ListView.separated(
-      padding: EdgeInsets.fromLTRB(_marge(context), 4, _marge(context), 16),
-      itemCount: elements.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (_, i) => elements[i],
+    if (nbTrouvees > 0) {
+      elements.add(EnTeteTrouvees(
+          key: const ValueKey('trouvees'),
+          nombre: nbTrouvees,
+          ouverte: _trouveesOuvertes,
+          onBascule: () => setState(() => _trouveesOuvertes = !_trouveesOuvertes)));
+    }
+    final cles = <int>{};
+    for (final (i, g) in groupes.indexed) {
+      if (g.trouveeSurSites && !_trouveesOuvertes) continue;
+      if (i == premierePartielle) {
+        elements.add(KeyedSubtree(
+            key: const ValueKey('intertitre'),
+            child: _intertitre(context, 'Autres correspondances (${groupes.length - i})')));
+      }
+      // une même œuvre ne fait qu'une carte ; par prudence, une clé en double reçoit sa position
+      final cle = cles.add(g.idOeuvre) ? 'oeuvre:${g.idOeuvre}' : 'oeuvre:${g.idOeuvre}:$i';
+      elements.add(KeyedSubtree(key: ValueKey(cle), child: _groupe(context, vm, g, occupe, nouvelles)));
+    }
+    if (groupes.isEmpty && !introuvable && (etat == null || etat.terminee)) {
+      elements.add(KeyedSubtree(key: const ValueKey('vide'), child: _vide(vm)));
+    }
+    if (groupes.length != _nbCartes) {
+      _nbCartes = groupes.length;
+      if (CapacitesPlateforme.tv) WidgetsBinding.instance.addPostFrameCallback((_) => _garderFocusVisible());
+    }
+    // ListView à enfants (et non .separated) : sa liste retrouve un enfant par sa clé quand il change de place
+    return ListView(
+      controller: _defilement,
+      padding: EdgeInsets.fromLTRB(_marge(context), 4, _marge(context), 6),
+      children: [
+        for (final e in elements)
+          KeyedSubtree(key: e.key, child: Padding(padding: const EdgeInsets.only(bottom: 10), child: e)),
+      ],
     );
+  }
+
+  /// TV : une carte insérée au-dessus pousse vers le bas la puce qui a le focus ; la liste défile juste assez
+  /// pour qu'elle reste à l'écran (le focus, lui, ne bouge pas).
+  void _garderFocusVisible() {
+    final contexte = FocusManager.instance.primaryFocus?.context;
+    if (!mounted || contexte == null || Scrollable.maybeOf(contexte)?.widget.controller != _defilement) return;
+    Scrollable.ensureVisible(contexte,
+        duration: DefilementFocus.duree,
+        curve: DefilementFocus.courbe,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
   }
 
   Widget _vide(ViewmodelAjoutOeuvre vm) => Padding(
@@ -340,7 +435,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
       );
 
   /// Une œuvre, ses versions en puces : un seul toucher pour choisir (✓ = déjà dans la bibliothèque).
-  Widget _groupe(BuildContext context, ViewmodelAjoutOeuvre vm, GroupeOeuvre g, bool occupe) {
+  Widget _groupe(BuildContext context, ViewmodelAjoutOeuvre vm, GroupeOeuvre g, bool occupe, Set<String> nouvelles) {
     final c = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
     final affiche = g.versions.map((v) => v.urlPoster).whereType<String>().firstOrNull;
@@ -363,7 +458,10 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
             Text([libelleFamille(g.famille, g.nature), if (g.annee != null) '${g.annee}'].join(' · '),
                 style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
             const SizedBox(height: 8),
-            Wrap(spacing: 6, runSpacing: 4, children: [for (final v in g.versions) _puce(context, vm, g, v, occupe)]),
+            Wrap(spacing: 6, runSpacing: 4, children: [
+              for (final v in g.versions)
+                KeyedSubtree(key: ValueKey(v.cle), child: _puce(context, vm, g, v, occupe, nouvelles.contains(v.cle)))
+            ]),
           ]),
         ),
       ]),
@@ -382,14 +480,23 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
       );
 
   /// Une version : ✓ déjà dans la bibliothèque, lien barré si elle n'est pas reliée au serveur, sinon + pour ajouter.
-  Widget _puce(BuildContext context, ViewmodelAjoutOeuvre vm, GroupeOeuvre g, VersionTrouvee v, bool occupe) {
-    final libelle = Text(vm.libelleVersion(v, g));
+  /// Point de l'accent après le libellé : version trouvée à l'instant sur les sites.
+  Widget _puce(BuildContext context, ViewmodelAjoutOeuvre vm, GroupeOeuvre g, VersionTrouvee v, bool occupe,
+      bool nouvelle) {
+    final texte = Text(vm.libelleVersion(v, g));
+    final Widget libelle = nouvelle
+        ? Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: texte),
+            const SizedBox(width: 6),
+            const PointNouveau(),
+          ])
+        : texte;
     if (!vm.possedee(v)) {
       return ActionChip(
           avatar: const Icon(Icons.add, size: 18),
           label: libelle,
           shape: const StadiumBorder(),
-          tooltip: v.titre,
+          tooltip: nouvelle ? '${v.titre} · trouvée sur le site à l\'instant' : v.titre,
           onPressed: occupe ? null : () => vm.choisir(v));
     }
     // présente par son titre mais œuvre non reliée : la puce s'ouvre pour proposer « Relier »

@@ -145,6 +145,18 @@ void main() {
       expect(filtrer(g, const FiltresAjout(categories: {'Film', 'Serie'})).length, 4);
     });
 
+    test('Séries / Films : catégorie inconnue, la nature décide (cas « Boruto - Naruto Next Generations », 21/12)', () {
+      VersionTrouvee c(int oeuvre, String? categorie, String? nature) => VersionTrouvee.depuisJson({
+            'cle': 'k$oeuvre', 'id_site': 's', 'url_fiche': 'u', 'titre': 'T', 'oeuvre_id': oeuvre,
+            'famille': 'Anime', 'categorie': categorie, 'nature': nature, 'langues': [],
+          });
+      final g = ConvertisseurAjout.regrouper(
+          [c(1, null, 'Série'), c(2, null, 'Film d\'animation'), c(3, null, 'OVA'), c(4, 'Serie', 'Film')]);
+      // la catégorie de la fiche passe avant la nature ; OVA reste « inconnue », donc gardée
+      expect(filtrer(g, const FiltresAjout(categories: {'Film'})).map((x) => x.idOeuvre).toSet(), {2, 3});
+      expect(filtrer(g, const FiltresAjout(categories: {'Serie'})).map((x) => x.idOeuvre).toSet(), {1, 3, 4});
+    });
+
     test('langues du serveur en majuscules : le filtre VF les trouve', () {
       final g = ConvertisseurAjout.regrouper([v(5, 'e', ['VF'])]);
       expect(filtrer(g, const FiltresAjout(langues: {'vf'})).single.versions.single.libelleLangues, 'VF');

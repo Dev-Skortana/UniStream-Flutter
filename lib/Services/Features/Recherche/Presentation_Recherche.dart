@@ -53,6 +53,26 @@ class PresentationRecherche {
     ];
   }
 
+  /// Versions trouvées à l'instant (point indigo sur leur puce, variante A du 20/12) : les fiches rendues
+  /// par les sites que l'index n'avait pas déjà montrées. Clés « id_site|chemin ».
+  static Set<String> versionsNouvelles(List<GroupeOeuvre> index, EtatRecherche? etat) {
+    if (etat == null || etat.fiches.isEmpty) return const {};
+    final dejaVues = {for (final g in index) for (final v in g.versions) v.cle};
+    return {for (final f in etat.fiches) if (!dejaVues.contains(f.cle)) f.cle};
+  }
+
+  /// Rangée « n œuvres trouvées sur les sites » (choix B du 21/12) : ouverte d'office quand l'index n'avait
+  /// rien de bon (la recherche est partie seule, ces œuvres sont la réponse), repliée quand il avait déjà un
+  /// bon résultat (l'utilisateur a demandé « Chercher aussi sur les sites » : l'index reste lisible).
+  static bool trouveesOuvertesParDefaut(int? meilleurScoreIndex) =>
+      meilleurScoreIndex == null || meilleurScoreIndex < RegleSaisie.seuilScore;
+
+  /// La légende du point n'est utile que s'il marque une version sur une carte de l'index : sur une carte
+  /// « trouvé à l'instant », l'étiquette dit déjà tout.
+  static bool legendePoint(List<GroupeOeuvre> affiches, Set<String> nouvelles) =>
+      nouvelles.isNotEmpty &&
+      affiches.any((g) => !g.trouveeSurSites && g.versions.any((v) => nouvelles.contains(v.cle)));
+
   /// Nombre de fiches rendues par un site (à côté de son nom dans la progression).
   static int fichesDuSite(EtatRecherche e, String idSite) => e.fiches.where((f) => f.idSite == idSite).length;
 
@@ -69,14 +89,27 @@ class PresentationRecherche {
       RegleSaisie.chercherSurSites(meilleurScoreIndex);
 
   /// Résumé en une ligne, une fois la recherche finie : (ce qui compte, le détail).
-  static (String, String) resume(EtatRecherche e) {
-    final n = oeuvresTrouvees(e);
-    final trouve = switch (n) {
-      0 => 'Rien de plus sur les sites',
-      1 => '1 œuvre trouvée sur les sites',
-      _ => '$n œuvres trouvées sur les sites',
-    };
-    if (e.raisonFin == 'annulee') return ('Recherche arrêtée', n == 0 ? '' : ' · $trouve');
+  /// Ne compte que ce que l'index ne montrait pas : nouvelles œuvres, et nouvelles versions d'œuvres de
+  /// l'index (« 1 œuvre et 2 versions trouvées », maquette du 20/12). Une recherche refaite, dont les fiches
+  /// sont depuis entrées dans l'index, n'annonce donc plus « 14 œuvres trouvées » sans rien marquer.
+  static (String, String) resume(EtatRecherche e, {List<GroupeOeuvre> index = const []}) {
+    final affiches = fusionner(index, e);
+    final n = affiches.where((g) => g.trouveeSurSites).length;
+    final nouvelles = versionsNouvelles(index, e);
+    final m = affiches
+        .where((g) => !g.trouveeSurSites)
+        .expand((g) => g.versions)
+        .where((v) => nouvelles.contains(v.cle))
+        .length;
+    final parts = [
+      if (n > 0) '$n œuvre${n > 1 ? 's' : ''}',
+      if (m > 0) '$m version${m > 1 ? 's' : ''}',
+    ];
+    final trouve = parts.isEmpty
+        ? 'Rien de plus sur les sites'
+        : '${parts.join(' et ')} trouvée${n + m > 1 ? 's' : ''} sur les sites';
+    final total = n + m;
+    if (e.raisonFin == 'annulee') return ('Recherche arrêtée', total == 0 ? '' : ' · $trouve');
     final muets = e.injoignables;
     return (
       trouve,

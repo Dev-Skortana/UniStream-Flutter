@@ -62,19 +62,31 @@ class ConvertisseurAjout {
   static bool dansBibliotheque(GroupeOeuvre g, EtatBibliotheque b) =>
       g.versions.any((v) => b.oeuvres.contains(v.idOeuvre) || possedee(v, b));
 
-  static bool _passe(VersionTrouvee v, String famille, FiltresAjout f) {
+  /// Catégorie servant au filtre Séries / Films : celle de la fiche ; inconnue, celle que dit la nature
+  /// (« Série », « Film », « Film d'animation »), de la fiche puis de l'œuvre. OVA, spécial… : inconnue.
+  static String? categorieFiltre(VersionTrouvee v, String? natureOeuvre) {
+    final c = v.categorie;
+    if (c != null && c != 'Autre') return c;
+    final n = (v.nature ?? natureOeuvre ?? '').toLowerCase();
+    if (n.startsWith('film')) return 'Film';
+    if (n.startsWith('série') || n.startsWith('serie')) return 'Serie';
+    return null;
+  }
+
+  static bool _passe(VersionTrouvee v, String famille, String? nature, FiltresAjout f) {
     final langueOk = f.langues.isEmpty || v.langues.isEmpty || v.langues.any(f.langues.contains);
     // famille vide = live action (comme à l'ajout) : plus une valeur inconnue
     final familleOk = f.familles.isEmpty || f.familles.contains(familleAffichee(famille));
-    final c = v.categorie;
-    final categorieOk = f.categories.isEmpty || c == null || c == 'Autre' || f.categories.contains(c);
+    final c = categorieFiltre(v, nature);
+    final categorieOk = f.categories.isEmpty || c == null || f.categories.contains(c);
     return langueOk && familleOk && categorieOk;
   }
 
   /// Les versions qui passent les filtres. Une œuvre sans version restante disparaît.
   static List<GroupeOeuvre> filtrer(List<GroupeOeuvre> groupes, FiltresAjout f) => [
         for (final g in groupes)
-          if (g.versions.where((v) => _passe(v, g.famille, f)).toList() case final versions when versions.isNotEmpty)
+          if (g.versions.where((v) => _passe(v, g.famille, g.nature, f)).toList() case final versions
+              when versions.isNotEmpty)
             g.copier(versions: versions)
       ];
 

@@ -97,13 +97,18 @@ class OeuvreLienManager {
     final serie = await db.rawQuery('SELECT 1 FROM Videos_Series WHERE Titre=?', [titre]);
     final r = v.isEmpty ? const <String, Object?>{} : v.first;
     final affiche = r['Lien_Affiche'] as String?;
+    // asynchrone : sur le fil principal, une lecture disque par titre bloquait l'écran de Synchronisation
+    final afficheExiste = affiche != null &&
+        affiche.isNotEmpty &&
+        !affiche.contains('visuals-NotFound') &&
+        await File(affiche).exists();
     return EtatLocal(
       titre: titre,
       description: r['Description'] as String?,
       duree: r['Duree'] as String?,
       dateParution: r['Date_Parution'] as String?,
       lienAffiche: affiche,
-      afficheExiste: affiche != null && affiche.isNotEmpty && !affiche.contains('visuals-NotFound') && File(affiche).existsSync(),
+      afficheExiste: afficheExiste,
       estSerie: serie.isNotEmpty,
       episodesParSaison: {for (final s in saisons) (s['Saison'] as int): (s['n'] as int)},
       dernierEpisodeParSaison: {for (final s in saisons) (s['Saison'] as int): (s['dernier'] as int)},
