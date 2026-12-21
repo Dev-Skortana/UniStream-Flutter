@@ -343,6 +343,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
               key: const ValueKey('etat'),
               etat: etat,
               legendePoint: PresentationRecherche.legendePoint(groupes, nouvelles),
+              index: vm.groupes.value,
               reessaiPossibleA: vm.sites.reessaiPossibleA.value,
               onReessayer: vm.sites.reessayer,
               onRelancer: () => vm.sites.chercher(etat.saisie)),

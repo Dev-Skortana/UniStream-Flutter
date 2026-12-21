@@ -57,6 +57,26 @@ void main() {
     });
   });
 
+  group('résumé : seulement ce que l\'index ne montrait pas', () {
+    test('recherche refaite, fiches entrées dans l\'index : « rien de plus » (cas « naruto », 21/12)', () {
+      final i = index([fiche('a', 1), fiche('b', 2)]);
+      final e = etat([fiche('a', 1), fiche('b', 2)], fin: 'termine');
+      expect(PresentationRecherche.resume(e, index: i).$1, 'Rien de plus sur les sites');
+    });
+
+    test('1 œuvre et 2 versions', () {
+      final i = index([fiche('a', 1)]);
+      final e = etat([fiche('a', 1), fiche('a2', 1), fiche('a3', 1), fiche('c', 3)], fin: 'termine');
+      expect(PresentationRecherche.resume(e, index: i).$1, '1 œuvre et 2 versions trouvées sur les sites');
+    });
+
+    test('une seule version, au singulier', () {
+      final i = index([fiche('a', 1)]);
+      expect(PresentationRecherche.resume(etat([fiche('a2', 1)], fin: 'termine'), index: i).$1,
+          '1 version trouvée sur les sites');
+    });
+  });
+
   group('œuvres trouvées sur les sites, en un bloc repliable', () {
     test('ouvert si l\'index n\'avait rien de bon, replié sinon', () {
       expect(PresentationRecherche.trouveesOuvertesParDefaut(null), isTrue);

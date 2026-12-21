@@ -126,6 +126,9 @@ class ResumeSites extends StatelessWidget {
 
   /// « • = version trouvée à l'instant », quand le point marque une version d'une carte de l'index.
   final bool legendePoint;
+
+  /// Groupes de l'index : le résumé ne compte que ce qu'ils ne montraient pas.
+  final List<GroupeOeuvre> index;
   const ResumeSites({
     super.key,
     required this.etat,
@@ -133,12 +136,13 @@ class ResumeSites extends StatelessWidget {
     required this.onReessayer,
     required this.onRelancer,
     this.legendePoint = false,
+    this.index = const [],
   });
 
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
-    final (fort, detail) = PresentationRecherche.resume(etat);
+    final (fort, detail) = PresentationRecherche.resume(etat, index: index);
     final trouve = etat.fiches.isNotEmpty;
     final couleurs = trouve ? couleursTrouve(context) : (fond: c.surfaceContainer, texte: c.onSurfaceVariant);
     final style = Theme.of(context).textTheme.bodySmall?.copyWith(color: couleurs.texte);

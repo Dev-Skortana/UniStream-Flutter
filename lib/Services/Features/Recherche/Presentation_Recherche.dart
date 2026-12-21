@@ -89,14 +89,27 @@ class PresentationRecherche {
       RegleSaisie.chercherSurSites(meilleurScoreIndex);
 
   /// Résumé en une ligne, une fois la recherche finie : (ce qui compte, le détail).
-  static (String, String) resume(EtatRecherche e) {
-    final n = oeuvresTrouvees(e);
-    final trouve = switch (n) {
-      0 => 'Rien de plus sur les sites',
-      1 => '1 œuvre trouvée sur les sites',
-      _ => '$n œuvres trouvées sur les sites',
-    };
-    if (e.raisonFin == 'annulee') return ('Recherche arrêtée', n == 0 ? '' : ' · $trouve');
+  /// Ne compte que ce que l'index ne montrait pas : nouvelles œuvres, et nouvelles versions d'œuvres de
+  /// l'index (« 1 œuvre et 2 versions trouvées », maquette du 20/12). Une recherche refaite, dont les fiches
+  /// sont depuis entrées dans l'index, n'annonce donc plus « 14 œuvres trouvées » sans rien marquer.
+  static (String, String) resume(EtatRecherche e, {List<GroupeOeuvre> index = const []}) {
+    final affiches = fusionner(index, e);
+    final n = affiches.where((g) => g.trouveeSurSites).length;
+    final nouvelles = versionsNouvelles(index, e);
+    final m = affiches
+        .where((g) => !g.trouveeSurSites)
+        .expand((g) => g.versions)
+        .where((v) => nouvelles.contains(v.cle))
+        .length;
+    final parts = [
+      if (n > 0) '$n œuvre${n > 1 ? 's' : ''}',
+      if (m > 0) '$m version${m > 1 ? 's' : ''}',
+    ];
+    final trouve = parts.isEmpty
+        ? 'Rien de plus sur les sites'
+        : '${parts.join(' et ')} trouvée${n + m > 1 ? 's' : ''} sur les sites';
+    final total = n + m;
+    if (e.raisonFin == 'annulee') return ('Recherche arrêtée', total == 0 ? '' : ' · $trouve');
     final muets = e.injoignables;
     return (
       trouve,
