@@ -406,6 +406,17 @@ class AfficheOeuvre extends StatelessWidget {
   final double largeur, hauteur;
   const AfficheOeuvre({super.key, required this.url, required this.titre, this.largeur = 64, this.hauteur = 92});
 
+  // Diagnostic du 21/12 (fiches VoirAnime en initiales) : une trace par titre ou par adresse, pas une par image
+  static final Set<String> _tracees = {};
+  static void _tracer(String m) {
+    if (_tracees.add(m)) debugPrint('[Affiche] $m');
+  }
+
+  Widget _sansAdresse(Widget secours) {
+    _tracer('aucune adresse pour « $titre »');
+    return secours;
+  }
+
   static String initiales(String titre) {
     final mots = titre.split(RegExp(r'[^\p{L}\p{N}]+', unicode: true)).where((m) => m.isNotEmpty).toList();
     if (mots.isEmpty) return '?';
@@ -433,8 +444,11 @@ class AfficheOeuvre extends StatelessWidget {
           // certains sites refusent l'affichage direct (403) : l'ajout télécharge quand même l'affiche avec le
           // bon Referer
           child: url == null
-              ? secours
-              : Image.network(url!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => secours),
+              ? _sansAdresse(secours)
+              : Image.network(url!, fit: BoxFit.cover, errorBuilder: (_, erreur, __) {
+                  _tracer('échec ${url!} : $erreur');
+                  return secours;
+                }),
         ),
       ),
     );
