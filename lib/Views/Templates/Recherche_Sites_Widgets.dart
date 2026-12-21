@@ -437,6 +437,43 @@ class AfficheOeuvre extends StatelessWidget {
   }
 }
 
+/// En-tête repliable des œuvres trouvées sur les sites (choix B du 21/12) : elles restent devant l'index, mais
+/// en un seul bloc qu'on ouvre ou ferme ; focalisable à la télécommande.
+class EnTeteTrouvees extends StatelessWidget {
+  final int nombre;
+  final bool ouverte;
+  final VoidCallback onBascule;
+  const EnTeteTrouvees({super.key, required this.nombre, required this.ouverte, required this.onBascule});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final pluriel = nombre > 1 ? 's' : '';
+    return Material(
+      color: c.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onBascule,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(children: [
+            Icon(Icons.travel_explore, size: 20, color: c.primary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text('$nombre œuvre$pluriel trouvée$pluriel sur les sites',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+            ),
+            Text(ouverte ? 'Masquer' : 'Afficher',
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(color: c.primary)),
+            Icon(ouverte ? Icons.expand_less : Icons.expand_more, color: c.primary),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
 /// Écran B : place d'une carte à venir, tant qu'aucune œuvre n'est arrivée.
 class CarteAttendue extends StatelessWidget {
   const CarteAttendue({super.key});

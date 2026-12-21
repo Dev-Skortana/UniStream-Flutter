@@ -61,6 +61,12 @@ class PresentationRecherche {
     return {for (final f in etat.fiches) if (!dejaVues.contains(f.cle)) f.cle};
   }
 
+  /// Rangée « n œuvres trouvées sur les sites » (choix B du 21/12) : ouverte d'office quand l'index n'avait
+  /// rien de bon (la recherche est partie seule, ces œuvres sont la réponse), repliée quand il avait déjà un
+  /// bon résultat (l'utilisateur a demandé « Chercher aussi sur les sites » : l'index reste lisible).
+  static bool trouveesOuvertesParDefaut(int? meilleurScoreIndex) =>
+      meilleurScoreIndex == null || meilleurScoreIndex < RegleSaisie.seuilScore;
+
   /// La légende du point n'est utile que s'il marque une version sur une carte de l'index : sur une carte
   /// « trouvé à l'instant », l'étiquette dit déjà tout.
   static bool legendePoint(List<GroupeOeuvre> affiches, Set<String> nouvelles) =>

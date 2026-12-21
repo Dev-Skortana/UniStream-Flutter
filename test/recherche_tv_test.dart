@@ -57,6 +57,48 @@ void main() {
     });
   });
 
+  group('œuvres trouvées sur les sites, en un bloc repliable', () {
+    test('ouvert si l\'index n\'avait rien de bon, replié sinon', () {
+      expect(PresentationRecherche.trouveesOuvertesParDefaut(null), isTrue);
+      expect(PresentationRecherche.trouveesOuvertesParDefaut(52), isTrue);
+      expect(PresentationRecherche.trouveesOuvertesParDefaut(79), isFalse);
+      expect(PresentationRecherche.trouveesOuvertesParDefaut(100), isFalse);
+    });
+
+    testWidgets('en-tête : nombre, « Afficher » ou « Masquer », bascule au toucher et à OK', (t) async {
+      var ouverte = false;
+      var bascules = 0;
+      await t.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: StatefulBuilder(
+                  builder: (context, setState) => EnTeteTrouvees(
+                      nombre: 14,
+                      ouverte: ouverte,
+                      onBascule: () => setState(() {
+                            ouverte = !ouverte;
+                            bascules++;
+                          }))))));
+      expect(find.text('14 œuvres trouvées sur les sites'), findsOneWidget);
+      expect(find.text('Afficher'), findsOneWidget);
+      await t.tap(find.text('Afficher'));
+      await t.pump();
+      expect(find.text('Masquer'), findsOneWidget);
+      // à la télécommande : le parcours au clavier l'atteint, OK (Entrée) bascule
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await t.pump();
+      await t.sendKeyEvent(LogicalKeyboardKey.enter);
+      await t.pump();
+      expect(bascules, 2);
+      expect(find.text('Afficher'), findsOneWidget);
+    });
+
+    testWidgets('une seule œuvre : singulier', (t) async {
+      await t.pumpWidget(MaterialApp(
+          home: Scaffold(body: EnTeteTrouvees(nombre: 1, ouverte: true, onBascule: () {}))));
+      expect(find.text('1 œuvre trouvée sur les sites'), findsOneWidget);
+    });
+  });
+
   group('écran, focus à la télécommande', () {
     Future<void> poser(WidgetTester t, Widget w) async {
       await t.pumpWidget(MaterialApp(home: Scaffold(body: ListView(children: [w]))));

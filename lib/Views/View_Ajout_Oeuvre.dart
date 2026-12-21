@@ -37,6 +37,10 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
   final _focusAutreTitre = FocusNode(debugLabel: 'Chercher un autre titre');
   String? _introuvableFocalise;
   final _defilement = ScrollController();
+
+  // Rangée « œuvres trouvées sur les sites » : ouverte ou repliée, choisi à chaque nouvelle recherche
+  String? _trouveesPour;
+  bool _trouveesOuvertes = true;
   int _nbCartes = 0;
 
   static const Map<EnumerationFulltypeVideo, String> _libelles = {
@@ -347,8 +351,21 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
     // Les correspondances partielles (milieu / fin de mot) arrivent du serveur APRÈS les autres : un simple
     // intertitre les sépare, sans rien déplacer de ce qui est au-dessus.
     final premierePartielle = groupes.indexWhere((g) => g.partielle && !g.trouveeSurSites);
+    final nbTrouvees = groupes.where((g) => g.trouveeSurSites).length;
+    if (etat != null && _trouveesPour != etat.saisie) {
+      _trouveesPour = etat.saisie;
+      _trouveesOuvertes = PresentationRecherche.trouveesOuvertesParDefaut(vm.meilleurScoreIndex);
+    }
+    if (nbTrouvees > 0) {
+      elements.add(EnTeteTrouvees(
+          key: const ValueKey('trouvees'),
+          nombre: nbTrouvees,
+          ouverte: _trouveesOuvertes,
+          onBascule: () => setState(() => _trouveesOuvertes = !_trouveesOuvertes)));
+    }
     final cles = <int>{};
     for (final (i, g) in groupes.indexed) {
+      if (g.trouveeSurSites && !_trouveesOuvertes) continue;
       if (i == premierePartielle) {
         elements.add(KeyedSubtree(
             key: const ValueKey('intertitre'),
