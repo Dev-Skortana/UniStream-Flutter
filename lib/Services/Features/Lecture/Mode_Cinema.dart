@@ -22,12 +22,37 @@ class SelecteursLecture {
   /// n'est créée qu'après un appui sur ce bouton.
   final String? emplacement;
 
-  const SelecteursLecture({this.lecteur, this.boutons, this.emplacement});
+  /// Élément à cliquer pour que les boutons existent dans la page (liste
+  /// déroulante dont les options n'apparaissent qu'ouverte : FRAnime).
+  final String? ouvrir;
+
+  /// Bouton ▶ du site, cliqué une fois après un changement de lecteur (à la
+  /// main ou lecteur retenu), quand le site le fait revenir : jamais au
+  /// premier chargement de la page.
+  final String? lancer;
+
+  /// Lecteurs jamais choisis d'office (clés [cleLecteur], 4 caractères au
+  /// moins), gardés dans les puces : liste tenue à la main côté serveur.
+  final List<String> eviter;
+
+  /// Texte du bouton du site qui retire sa protection (sandbox) au lecteur.
+  /// Proposé à l'utilisateur, jamais automatique ni retenu.
+  final String? debloquer;
+
+  const SelecteursLecture(
+      {this.lecteur,
+      this.boutons,
+      this.emplacement,
+      this.ouvrir,
+      this.lancer,
+      this.eviter = const [],
+      this.debloquer});
 
   static const aucun = SelecteursLecture();
 
   /// Champ `lecture` d'une source du serveur :
-  /// `{"iframe": "…", "boutons": "…", "emplacement": "…"}`, chaque clé facultative.
+  /// `{"iframe", "boutons", "emplacement", "ouvrir", "lancer", "eviter", "debloquer"}`,
+  /// chaque clé facultative ; une clé inconnue ou mal formée est ignorée.
   factory SelecteursLecture.depuisJson(Object? j) {
     if (j is! Map) return aucun;
     String? texte(Object? v) {
@@ -35,16 +60,50 @@ class SelecteursLecture {
       return t.isEmpty ? null : t;
     }
 
+    final Object? e = j['eviter'];
+    // « vk » écarterait tout libellé qui contient ces deux lettres : 4 au moins
+    final List<String> eviter = [
+      for (final v in (e is List ? e : e is String ? [e] : const []))
+        if (cleLecteur('$v').length >= 4) cleLecteur('$v'),
+    ];
     return SelecteursLecture(
         lecteur: texte(j['iframe']),
         boutons: texte(j['boutons']),
-        emplacement: texte(j['emplacement']));
+        emplacement: texte(j['emplacement']),
+        ouvrir: texte(j['ouvrir']),
+        lancer: texte(j['lancer']),
+        eviter: eviter,
+        debloquer: texte(j['debloquer']));
   }
 
-  bool get vide => lecteur == null && boutons == null && emplacement == null;
+  bool get vide =>
+      lecteur == null &&
+      boutons == null &&
+      emplacement == null &&
+      ouvrir == null &&
+      lancer == null &&
+      eviter.isEmpty &&
+      debloquer == null;
 
-  Map<String, String?> versJson() =>
-      {'iframe': lecteur, 'boutons': boutons, 'emplacement': emplacement};
+  /// Ce que le script injecté reçoit (`CONF`).
+  Map<String, Object?> versJson() => {
+        'iframe': lecteur,
+        'boutons': boutons,
+        'emplacement': emplacement,
+        'ouvrir': ouvrir,
+        'lancer': lancer,
+      };
+
+  /// « iframe=… boutons=… » pour la trace [Cinéma] du début de lecture.
+  String get trace => [
+        'iframe=${lecteur ?? '-'}',
+        'boutons=${boutons ?? '-'}',
+        'emplacement=${emplacement ?? '-'}',
+        if (ouvrir != null) 'ouvrir=$ouvrir',
+        if (lancer != null) 'lancer=$lancer',
+        if (eviter.isNotEmpty) 'eviter=${eviter.join(',')}',
+        if (debloquer != null) 'debloquer=« $debloquer »',
+      ].join(' ');
 }
 
 /// Un bouton de lecteur trouvé sur la page.
@@ -122,6 +181,10 @@ int? lecteurSuivant(List<LecteurSite> lecteurs) {
 class ScriptsCinema {
   /// Nom du canal JavaScript → Flutter.
   static const canal = 'cinema';
+
+  /// Canal des comptes rendus d'action (retrait de la protection du site) :
+  /// séparé, pour qu'ils ne soient jamais lus comme un « rien trouvé ».
+  static const canalAction = 'cinema_action';
 
   /// Injecté au tout début de chaque page : prépare les règles du mode cinéma.
   ///
@@ -202,6 +265,10 @@ class ScriptsCinema {
     }, 250);
   }
   window.addEventListener('flutterInAppWebViewPlatformReady', vider);
+  function rendreCompte(o) {
+    var b = pont();
+    if (b) try { b.callHandler('$canalAction', JSON.stringify(o)); } catch (e) {}
+  }
   function texte(el) { return (el.textContent || '').replace(/\\s+/g, ' ').trim(); }
   function taille(el) { var r = el.getBoundingClientRect(); return { l: Math.round(r.width), h: Math.round(r.height) }; }
   function affiche(el) { var s = getComputedStyle(el); return s.display !== 'none'; }
@@ -318,18 +385,49 @@ class ScriptsCinema {
     try { return document.querySelector(CONF.iframe); } catch (x) { return null; }
   }
 
+  // Un emplacement donné par le serveur passe avant l'heuristique sur toute
+  // la page : FRAnime pose une iframe de pub de la taille de l'écran
+  // (adstagscripts), plus grande que tout lecteur, qui était prise pour lui.
+  function placeDuServeur() {
+    if (!CONF.emplacement) return null;
+    try { return document.querySelector(CONF.emplacement); } catch (x) { return null; }
+  }
+
   function trouverLecteur() {
     var e = parServeur();
     if (e) return { el: e, chemin: 'serveur' };
+    var place = placeDuServeur();
+    if (place) {
+      var dedans = lecteurReel(place);
+      return dedans ? { el: dedans, chemin: 'heuristique' } : { el: place, chemin: 'emplacement' };
+    }
     var reel = lecteurReel();
     if (reel) return { el: reel, chemin: 'heuristique' };
-    var place = emplacement();
-    return place ? { el: place, chemin: 'emplacement' } : null;
+    var devine = emplacement();
+    return devine ? { el: devine, chemin: 'emplacement' } : null;
   }
 
   function estActif(el) {
     var sel = '.active,.is-active,.selected,.current,.on,[aria-selected="true"],[aria-pressed="true"]';
     return !!(el.matches(sel) || (el.parentElement && el.parentElement.matches(sel)));
+  }
+
+  // Liste dont les options n'existent qu'ouverte (Headless UI, FRAnime) :
+  // un clic sur CONF.ouvrir, au plus toutes les 1,5 s. Le script ne peut pas
+  // la refermer sans choisir une option, ce qui rechargerait le lecteur : elle
+  // reste ouverte, masquée en mode cinéma (le site peut la poser hors du
+  // chemin du lecteur, d'où un nouveau masquage une fois affichée).
+  var ouverteLe = 0;
+  function ouvrirListe() {
+    if (!CONF.ouvrir || Date.now() - ouverteLe < 1500) return false;
+    try {
+      var o = document.querySelector(CONF.ouvrir);
+      if (!o) return false;
+      ouverteLe = Date.now();
+      o.click();
+      setTimeout(function () { if (lecteur && window.__usModeCinema) masquerAutour(); }, 300);
+      return true;
+    } catch (x) { return false; }
   }
 
   // Boutons du serveur, sinon la plus grande famille de boutons qui
@@ -344,10 +442,12 @@ class ScriptsCinema {
           if (b[i].tagName === 'OPTION') {
             var m = b[i].closest('select');
             if (m && b[i].text.trim()) l.push({ select: m, option: b[i] });
-          } else if (texte(b[i])) l.push({ el: b[i] });
+          } else if (texte(b[i])) l.push({ el: b[i], libelle: texte(b[i]), actif: estActif(b[i]) });
         }
         if (l.length) return l;
       } catch (x) {}
+      // liste fermée : on l'ouvre, et on garde les boutons déjà connus
+      if (CONF.ouvrir) { ouvrirListe(); return groupe; }
     }
     var sels = document.querySelectorAll('select');
     for (var s = 0; s < sels.length; s++) {
@@ -381,8 +481,9 @@ class ScriptsCinema {
   function signaler() {
     var t = lecteur ? taille(lecteur) : { l: 0, h: 0 };
     var liste = groupe.map(function (g, i) {
-      var libelle = g.option ? g.option.text : texte(g.el);
-      var a = g.option ? g.select.selectedIndex === g.option.index : estActif(g.el);
+      var libelle = g.option ? g.option.text : (g.libelle || texte(g.el));
+      var a = g.option ? g.select.selectedIndex === g.option.index
+        : document.contains(g.el) ? estActif(g.el) : !!g.actif;
       return { index: i, libelle: libelle.trim(), actif: a };
     });
     var etat = JSON.stringify({ trouve: !!lecteur, chemin: chemin, largeur: t.l, hauteur: t.h, lecteurs: liste });
@@ -404,7 +505,7 @@ class ScriptsCinema {
     // Emplacement : dès que le site y charge son lecteur (après le clic sur
     // play), c'est ce lecteur qui passe en grand.
     if (lecteur && chemin === 'emplacement') {
-      var reel = lecteurReel();
+      var reel = lecteurReel(placeDuServeur() ? lecteur : null);
       if (reel && reel !== lecteur) promouvoir(reel);
     }
     if (!lecteur) {
@@ -469,21 +570,88 @@ class ScriptsCinema {
     verifier();
   }
 
+  // Après un changement de lecteur, le site peut ramener son bouton ▶
+  // (FRAnime) : il est cliqué une fois, dès qu'il est là et que le lecteur
+  // du serveur ne l'est plus. Jamais au premier chargement de la page.
+  function lancerApres() {
+    if (!CONF.lancer) return;
+    var limite = Date.now() + 6000;
+    setTimeout(function essai() {
+      var b = null;
+      try { b = document.querySelector(CONF.lancer); } catch (x) { return; }
+      if (b && !parServeur()) { b.click(); return; }
+      if (Date.now() < limite) setTimeout(essai, 200);
+    }, 300);
+  }
+  function apresChoix() {
+    dernier = '';
+    chercher(4000);
+    lancerApres();
+  }
+
   window.__usCinema = {
     // Appui sur le bouton [i] du site, puis nouvelle recherche : le site
-    // remplace souvent l'iframe du lecteur.
+    // remplace souvent l'iframe du lecteur. Jamais sur le lecteur déjà
+    // actif : FRAnime le rechargerait.
     choisir: function (i) {
       var g = groupe[i];
       if (!g) return false;
       if (g.option) {
+        if (g.select.selectedIndex === g.option.index) return false;
         g.select.selectedIndex = g.option.index;
         g.select.dispatchEvent(new Event('input', { bubbles: true }));
         g.select.dispatchEvent(new Event('change', { bubbles: true }));
-      } else {
-        g.el.click();
+        apresChoix();
+        return true;
       }
-      dernier = '';
-      chercher(4000);
+      if (document.contains(g.el)) {
+        if (estActif(g.el)) return false;
+        g.el.click();
+        apresChoix();
+        return true;
+      }
+      // option d'une liste refermée : on la rouvre, puis on cherche la même
+      if (!CONF.ouvrir || !CONF.boutons) return false;
+      ouverteLe = 0;
+      ouvrirListe();
+      var limite = Date.now() + 2000;
+      (function essai() {
+        var b = [];
+        try { b = document.querySelectorAll(CONF.boutons); } catch (x) {}
+        for (var k = 0; k < b.length; k++) {
+          if (texte(b[k]) !== g.libelle) continue;
+          if (!estActif(b[k])) { b[k].click(); apresChoix(); }
+          return;
+        }
+        if (Date.now() < limite) setTimeout(essai, 100);
+      })();
+      return true;
+    },
+    // Retrait de la protection du site (sandbox), à la demande de
+    // l'utilisateur : bouton du site, puis bouton de même texte de son
+    // avertissement. Les cases de l'avertissement ne sont jamais touchées.
+    debloquer: function (t) {
+      function boutons() {
+        var r = [], b = document.querySelectorAll('button, [role="button"]');
+        for (var k = 0; k < b.length; k++) if (texte(b[k]) === t) r.push(b[k]);
+        return r;
+      }
+      var premiers = boutons();
+      if (!premiers.length) { rendreCompte({ debloquer: 'introuvable' }); return false; }
+      premiers[0].click();
+      var limite = Date.now() + 3000;
+      (function essai() {
+        var autres = boutons().filter(function (b) { return premiers.indexOf(b) < 0; });
+        if (autres.length) {
+          autres[0].click();
+          rendreCompte({ debloquer: 'fait' });
+          dernier = '';
+          chercher(6000);
+          return;
+        }
+        if (Date.now() < limite) setTimeout(essai, 100);
+        else rendreCompte({ debloquer: 'sans_avertissement' });
+      })();
       return true;
     },
     pageComplete: function () {
@@ -532,6 +700,39 @@ String cleLecteur(String libelle) => libelle
     .replaceAll(RegExp(r'\b\d{1,4}[-/.]\d{1,2}[-/.]\d{2,4}\b'), ' ')
     .replaceAll(RegExp(r'\b\d{1,2}[:h]\d{2}\b'), ' ')
     .replaceAll(RegExp(r'[^a-z0-9àâäéèêëîïôöùûüç]'), '');
+
+/// [libelle] désigne-t-il un lecteur à éviter ([SelecteursLecture.eviter]) ?
+bool lecteurEvite(String libelle, List<String> eviter) {
+  final String c = cleLecteur(libelle);
+  return eviter.any(c.contains);
+}
+
+/// Lecteur à choisir d'office en arrivant sur la page, ou null.
+class ChoixDOffice {
+  final int index;
+
+  /// true : le lecteur retenu ; false : un lecteur pris pour en éviter un.
+  final bool retenu;
+  const ChoixDOffice(this.index, {required this.retenu});
+}
+
+/// Le lecteur retenu s'il est dans la page (même s'il est à éviter : c'est
+/// l'utilisateur qui l'a choisi) ; sinon, si le lecteur actif est à éviter,
+/// le premier qui ne l'est pas. Si tous le sont, le choix du site reste.
+ChoixDOffice? choixDOffice(List<LecteurSite> lecteurs, String? retenu, List<String> eviter) {
+  if (retenu != null && retenu.isNotEmpty) {
+    for (final l in lecteurs) {
+      if (cleLecteur(l.libelle) == retenu) return l.actif ? null : ChoixDOffice(l.index, retenu: true);
+    }
+  }
+  if (eviter.isEmpty) return null;
+  final List<LecteurSite> actifs = lecteurs.where((l) => l.actif).toList();
+  if (actifs.isEmpty || !lecteurEvite(actifs.first.libelle, eviter)) return null;
+  for (final l in lecteurs) {
+    if (!lecteurEvite(l.libelle, eviter)) return ChoixDOffice(l.index, retenu: false);
+  }
+  return null;
+}
 
 /// Lecteur retenu pour ce site, s'il est dans la page et n'est pas déjà
 /// celui en cours ; sinon null (rien à faire).
