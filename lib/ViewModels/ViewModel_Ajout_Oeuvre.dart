@@ -292,12 +292,18 @@ class ViewmodelAjoutOeuvre {
       // même repli que l'écran Enregistrements ; la synchronisation proposera l'affiche plus tard
       var lienAffiche = '${dossier.path}/video posters/visuals-NotFound-unsplash.jpg';
       var afficheOk = false;
-      if (a.urlPoster != null) {
+      // chaîne de repli (contrat du 22/12) : l'affiche du site avec le Referer de la fiche, puis l'affiche TMDB
+      // de secours, sans Referer ; sans quoi l'œuvre entrerait pour toujours sans affiche
+      for (final (url, referer) in [(a.urlPoster, a.version.urlFiche), (a.afficheSecours, null)]) {
+        if (url == null) continue;
         final d = PictureDownloader(folder_app: dossier);
-        if (await d.saveImage(url_poster: a.urlPoster!, referer: a.version.urlFiche)) {
+        if (await d.saveImage(url_poster: url, referer: referer)) {
           lienAffiche = d.filePath.path;
           afficheOk = true;
+          if (url != a.urlPoster) debugPrint('[Affiche] ajout de « ${a.titre} » : affiche TMDB de secours');
+          break;
         }
+        debugPrint('[Affiche] ajout de « ${a.titre} » : téléchargement refusé ($url)');
       }
       etape.value = 'Écriture dans la bibliothèque…';
       final refus = await _bibliotheque.enregistrer(ConvertisseurAjout.versRegisterData(a, lienAffiche: lienAffiche));

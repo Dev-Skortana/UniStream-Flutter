@@ -13,6 +13,10 @@ class VersionTrouvee {
   final String? categorie; // Film | Serie | Autre | null
   final List<String> langues; // [vf], [vostfr]…
   final String? urlPoster;
+
+  /// Affiche TMDB de l'œuvre (contrat du 22/12) : seulement pour l'affichage, quand `urlPoster` manque ou est
+  /// refusée ; jamais une preuve d'identité ni une clé de fusion.
+  final String? afficheSecours;
   final int score;
   final String? correspondance; // mot | debut | partielle (null : nouveautés, sans recherche)
   /// Fiche « sœur » : son titre ne correspond pas à la recherche, elle vient avec son œuvre (après une fusion,
@@ -35,6 +39,7 @@ class VersionTrouvee {
     required this.categorie,
     required this.langues,
     required this.urlPoster,
+    this.afficheSecours,
     required this.score,
     this.correspondance,
     this.parOeuvre = false,
@@ -55,6 +60,7 @@ class VersionTrouvee {
         // le serveur écrit « VF », « VOSTFR » : minuscules ici, pour comparer sans surprise avec les filtres
         langues: [for (final l in (j['langues'] as List? ?? const [])) '$l'.toLowerCase()],
         urlPoster: j['url_poster'] as String?,
+        afficheSecours: adresseSecours(j['affiche_secours']),
         score: (j['score'] as num?)?.toInt() ?? 0,
         correspondance: j['correspondance'] as String?,
         parOeuvre: j['par_oeuvre'] == true,
@@ -64,8 +70,14 @@ class VersionTrouvee {
 
   VersionTrouvee avecLangues(List<String> l) => VersionTrouvee(
         cle: cle, idSite: idSite, site: site, urlFiche: urlFiche, titre: titre, titreOeuvre: titreOeuvre,
-        idOeuvre: idOeuvre, famille: famille, categorie: categorie, langues: l, urlPoster: urlPoster, score: score,
+        idOeuvre: idOeuvre, famille: famille, categorie: categorie, langues: l, urlPoster: urlPoster, afficheSecours: afficheSecours, score: score,
         correspondance: correspondance, parOeuvre: parOeuvre, trouvePar: trouvePar, nature: nature);
+
+  /// `affiche_secours` du serveur : une adresse complète, sinon rien
+  static String? adresseSecours(Object? v) {
+    final s = v is String ? v.trim() : '';
+    return s.startsWith('http') ? s : null;
+  }
 
   /// « VF », « VOSTFR », « VF · VOSTFR » ou « langue ? »
   String get libelleLangues => langues.isEmpty ? 'langue ?' : langues.map((l) => l.toUpperCase()).join(' · ');
@@ -107,6 +119,7 @@ class ApercuAjout {
   final String studio;
   final Map<int, int> episodesParSaison; // saison → nombre d'épisodes (numérotés 1..n)
   final String? urlPoster;
+  final String? afficheSecours; // repli si `urlPoster` manque ou si son téléchargement est refusé
   final String? avertissement; // relecture impossible, saisons illisibles…
   final bool dejaPresent; // le titre existe déjà dans la bibliothèque
 
@@ -124,6 +137,7 @@ class ApercuAjout {
     required this.studio,
     required this.episodesParSaison,
     required this.urlPoster,
+    this.afficheSecours,
     required this.avertissement,
     required this.dejaPresent,
   });
@@ -145,6 +159,7 @@ class ApercuAjout {
         studio: studio,
         episodesParSaison: episodesParSaison,
         urlPoster: urlPoster,
+        afficheSecours: afficheSecours,
         avertissement: avertissement,
         dejaPresent: dejaPresent ?? this.dejaPresent,
       );

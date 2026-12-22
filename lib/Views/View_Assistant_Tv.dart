@@ -4,6 +4,7 @@ import 'package:unistream/Models/Assistant.dart';
 import 'package:unistream/Services/Features/Assistant/Presentation_Assistant.dart';
 import 'package:unistream/Services/Features/Assistant/Presentation_Tv.dart';
 import 'package:unistream/ViewModels/ViewModel_Assistant.dart';
+import 'package:unistream/Views/Templates/Image_Repli.dart';
 import 'package:unistream/Views/Helpers/Theme.dart';
 import 'package:unistream/Views/Templates/Carte_Focus.dart';
 import 'package:unistream/Views/Templates/Icone_Assistant.dart';
@@ -567,14 +568,14 @@ class _AfficheTv extends StatelessWidget {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(14),
               child: Stack(fit: StackFit.expand, children: [
-                o.urlPoster == null
-                    ? repli
-                    // même Referer que le téléchargement des affiches : sinon, certains sites répondent 403
-                    : Image.network(o.urlPoster!,
-                        fit: BoxFit.cover,
-                        cacheWidth: 232,
-                        headers: {'Referer': o.urlFiche},
-                        errorBuilder: (_, __, ___) => repli),
+                // même Referer que le téléchargement des affiches pour celle du site ; puis l'affiche TMDB de secours
+                ImageRepli(
+                    adresseSite: o.urlPoster,
+                    adresseSecours: o.afficheSecours,
+                    enTetesSite: {'Referer': o.urlFiche},
+                    cacheWidth: 232,
+                    titre: o.titreOeuvre,
+                    repli: repli),
                 if (possedee)
                   Positioned(
                     top: 8,
