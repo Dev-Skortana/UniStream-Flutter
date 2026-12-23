@@ -404,11 +404,12 @@ class IntrouvableSites extends StatelessWidget {
 /// Sans image (absente, ou refusée par le site puis sans affiche TMDB de secours) : les premières lettres du titre.
 class AfficheOeuvre extends StatelessWidget {
   final String? url;
+  final String? referer; // la fiche de la version qui fournit `url` : envoyé à l'affiche du site seulement
   final String? secours; // `affiche_secours` (TMDB), essayée si `url` manque ou est refusée
   final String titre;
   final double largeur, hauteur;
   const AfficheOeuvre(
-      {super.key, required this.url, this.secours, required this.titre, this.largeur = 64, this.hauteur = 92});
+      {super.key, required this.url, this.referer, this.secours, required this.titre, this.largeur = 64, this.hauteur = 92});
 
   static String initiales(String titre) {
     final mots = titre.split(RegExp(r'[^\p{L}\p{N}]+', unicode: true)).where((m) => m.isNotEmpty).toList();
@@ -435,7 +436,12 @@ class AfficheOeuvre extends StatelessWidget {
           width: largeur,
           height: hauteur,
           // trace [Affiche] et repli : `ImageRepli` (une adresse refusée n'est plus réessayée de la session)
-          child: ImageRepli(adresseSite: url, adresseSecours: secours, repli: initialesSurFond, titre: titre),
+          child: ImageRepli(
+              adresseSite: url,
+              adresseSecours: secours,
+              enTetesSite: referer == null ? null : {'Referer': referer!},
+              repli: initialesSurFond,
+              titre: titre),
         ),
       ),
     );

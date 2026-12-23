@@ -439,13 +439,15 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
   Widget _groupe(BuildContext context, ViewmodelAjoutOeuvre vm, GroupeOeuvre g, bool occupe, Set<String> nouvelles) {
     final c = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
-    final affiche = g.versions.map((v) => v.urlPoster).whereType<String>().firstOrNull;
+    // la version qui fournit l'affiche fournit aussi son Referer (sa fiche)
+    final avecAffiche = g.versions.where((v) => v.urlPoster != null).firstOrNull;
+    final affiche = avecAffiche?.urlPoster;
     final secours = g.versions.map((v) => v.afficheSecours).whereType<String>().firstOrNull;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: c.surfaceContainer, borderRadius: BorderRadius.circular(20)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        AfficheOeuvre(url: affiche, secours: secours, titre: g.titreOeuvre),
+        AfficheOeuvre(url: affiche, referer: avecAffiche?.urlFiche, secours: secours, titre: g.titreOeuvre),
         const SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -521,12 +523,13 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
   }
 
   /// Aperçu : même chaîne de repli que les cartes et que le téléchargement de l'ajout
-  Widget _vignette(String? url, String? secours, String titre, double largeur) => SizedBox(
+  Widget _vignette(String? url, String? referer, String? secours, String titre, double largeur) => SizedBox(
         width: largeur,
         height: largeur * 1.5,
         child: ImageRepli(
             adresseSite: url,
             adresseSecours: secours,
+            enTetesSite: referer == null ? null : {'Referer': referer},
             titre: titre,
             repli: const Icon(Icons.image_not_supported_outlined)),
       );
@@ -547,7 +550,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
       TextButton.icon(
           onPressed: occupe ? null : vm.fermerApercu, icon: const Icon(Icons.arrow_back), label: const Text('Résultats')),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _vignette(a.urlPoster, a.afficheSecours, a.titre, 100),
+        _vignette(a.urlPoster, a.version.urlFiche, a.afficheSecours, a.titre, 100),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
