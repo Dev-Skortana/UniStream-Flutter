@@ -401,11 +401,11 @@ class IntrouvableSites extends StatelessWidget {
 }
 
 /// Affiche arrondie ; sans image (absente, ou refusée par le site), les premières lettres du titre.
-/// Sans image (absente, ou refusée par le site puis sans affiche TMDB de secours) : les premières lettres du titre.
+/// Sans image (absente, ou refusée par le site puis sans affiche de secours) : les premières lettres du titre.
 class AfficheOeuvre extends StatelessWidget {
   final String? url;
   final String? referer; // la fiche de la version qui fournit `url` : envoyé à l'affiche du site seulement
-  final String? secours; // `affiche_secours` (TMDB), essayée si `url` manque ou est refusée
+  final String? secours; // `affiche_secours` (TMDB, AniList…), essayée si `url` manque ou est refusée
   final String titre;
   final double largeur, hauteur;
   const AfficheOeuvre(

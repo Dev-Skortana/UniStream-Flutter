@@ -14,7 +14,7 @@ class VersionTrouvee {
   final List<String> langues; // [vf], [vostfr]…
   final String? urlPoster;
 
-  /// Affiche TMDB de l'œuvre (contrat du 22/12) : seulement pour l'affichage, quand `urlPoster` manque ou est
+  /// Affiche de secours de l'œuvre, TMDB ou autre (contrat du 22/12) : seulement pour l'affichage, quand `urlPoster` manque ou est
   /// refusée ; jamais une preuve d'identité ni une clé de fusion.
   final String? afficheSecours;
   final int score;
