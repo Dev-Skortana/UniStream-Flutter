@@ -573,13 +573,15 @@ class ScriptsCinema {
   // Après un changement de lecteur, le site peut ramener son bouton ▶
   // (FRAnime) : il est cliqué une fois, dès qu'il est là et que le lecteur
   // du serveur ne l'est plus. Jamais au premier chargement de la page.
+  // Délais larges : sur le Mi TV Stick, une page met plusieurs secondes à
+  // réagir (2 s ne suffisaient pas : le choix d'office était perdu).
   function lancerApres() {
     if (!CONF.lancer) return;
-    var limite = Date.now() + 6000;
+    var limite = Date.now() + 15000;
     setTimeout(function essai() {
       var b = null;
       try { b = document.querySelector(CONF.lancer); } catch (x) { return; }
-      if (b && !parServeur()) { b.click(); return; }
+      if (b && !parServeur()) { b.click(); rendreCompte({ choix: 'lecture', resultat: 'lancée' }); return; }
       if (Date.now() < limite) setTimeout(essai, 200);
     }, 300);
   }
@@ -614,16 +616,22 @@ class ScriptsCinema {
       if (!CONF.ouvrir || !CONF.boutons) return false;
       ouverteLe = 0;
       ouvrirListe();
-      var limite = Date.now() + 2000;
+      var depart = Date.now(), limite = depart + 8000, rouverte = false;
       (function essai() {
         var b = [];
         try { b = document.querySelectorAll(CONF.boutons); } catch (x) {}
         for (var k = 0; k < b.length; k++) {
           if (texte(b[k]) !== g.libelle) continue;
-          if (!estActif(b[k])) { b[k].click(); apresChoix(); }
+          if (estActif(b[k])) { rendreCompte({ choix: g.libelle, resultat: 'déjà actif', ms: Date.now() - depart }); return; }
+          b[k].click();
+          rendreCompte({ choix: g.libelle, resultat: 'fait', ms: Date.now() - depart });
+          apresChoix();
           return;
         }
-        if (Date.now() < limite) setTimeout(essai, 100);
+        // un toucher réel a pu refermer la liste entre-temps : on la rouvre une fois
+        if (!rouverte && Date.now() - depart > 3000) { rouverte = true; ouverteLe = 0; ouvrirListe(); }
+        if (Date.now() < limite) setTimeout(essai, 150);
+        else rendreCompte({ choix: g.libelle, resultat: 'option introuvable', ms: Date.now() - depart });
       })();
       return true;
     },

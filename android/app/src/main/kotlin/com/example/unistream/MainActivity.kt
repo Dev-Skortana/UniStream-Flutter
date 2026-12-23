@@ -62,7 +62,8 @@ class MainActivity : FlutterActivity() {
                     // à la barre, et la touche s'arrête ici.
                     Log.i("UniStream", "[Focus natif] touche ${event.keyCode} : focus repris à $nom, vers la barre")
                     flutter.requestFocus()
-                    canal?.invokeMethod("versBarre", null)
+                    // la touche dit où aller : ↑ la barre du haut, ↓ les lecteurs en bas
+                    canal?.invokeMethod("versBarre", event.keyCode)
                     return true
                 }
             }

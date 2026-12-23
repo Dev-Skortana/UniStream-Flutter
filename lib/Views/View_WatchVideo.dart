@@ -336,6 +336,9 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     if (CapacitesPlateforme.tv) _plateforme.setMethodCallHandler(null);
     _focusLecteur.dispose();
     _focusRetourBarre.dispose();
+    _scopeHaut.dispose();
+    _scopeBas.dispose();
+    _focusBandeBas.dispose();
     // Le widget InAppWebView détruit LUI-MÊME son contrôleur : l'appeler ici
     // une deuxième fois provoquait « used after being disposed ».
     _webViewController = null;
@@ -375,7 +378,13 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     if (!_commandes) setState(() => _commandes = true);
     _minuteurCommandes?.cancel();
     _minuteurCommandes = Timer(const Duration(seconds: 3), () {
-      if (mounted) setState(() => _commandes = false);
+      if (!mounted) return;
+      // un bandeau a le focus (télécommande) : il reste affiché
+      if (_scopeHaut.hasFocus || _scopeBas.hasFocus) {
+        _montrerCommandes();
+        return;
+      }
+      setState(() => _commandes = false);
     });
   }
 
@@ -567,6 +576,12 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
       final Object? j = message is String ? jsonDecode(message) : message;
       if (j is Map) m = j;
     } catch (_) {}
+    final Object? choix = m?['choix'];
+    if (choix != null) {
+      debugPrint("[Cinéma] $_nomDuSite : choix de « $choix » : ${m?['resultat']}"
+          "${m?['ms'] == null ? '' : ' (${m?['ms']} ms)'}");
+      return;
+    }
     final Object? r = m?['debloquer'];
     if (r == null || !mounted) return;
     debugPrint("[Cinéma] $_nomDuSite : retrait de la protection : $r");
@@ -1059,6 +1074,16 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// Bouton Retour de la barre : là où ↑ amène le focus depuis le lecteur.
   final FocusNode _focusRetourBarre = FocusNode(debugLabel: 'barre · retour');
 
+  /// Bandeaux du haut et du bas (paysage, TV) : chacun est une portée de focus,
+  /// pour que ← → restent dans le bandeau. Sans cela, la WebView, dont le
+  /// rectangle contient les bandeaux, était choisie à la place du voisin.
+  final FocusScopeNode _scopeHaut = FocusScopeNode(debugLabel: 'bandeau · haut');
+  final FocusScopeNode _scopeBas = FocusScopeNode(debugLabel: 'bandeau · bas');
+
+  /// Là où ↓ amène le focus depuis le lecteur : la puce du lecteur actif (à
+  /// défaut la première, ou « Autre source » s'il n'y a pas de puce).
+  final FocusNode _focusBandeBas = FocusNode(debugLabel: 'bandeau bas · lecteur');
+
   /// Identifiants des touchers simulés : loin de ceux d'un vrai écran tactile.
   static int _pointeurSimule = 1 << 20;
 
@@ -1085,13 +1110,17 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
       if (event is KeyDownEvent) _toucherLecteur();
       return KeyEventResult.handled;
     }
-    // ↑ ↓ : vers la barre. Le parcours aux flèches ne peut pas y mener seul :
-    // la barre est posée PAR-DESSUS la WebView, ses boutons sont à
-    // l'intérieur du rectangle du lecteur, donc jamais « au-dessus » de lui.
+    // ↑ vers la barre du haut, ↓ vers les lecteurs du bas. Le parcours aux
+    // flèches ne peut pas y mener seul : les bandeaux sont posés PAR-DESSUS
+    // la WebView, à l'intérieur du rectangle du lecteur.
     if (k == LogicalKeyboardKey.arrowUp || k == LogicalKeyboardKey.arrowDown) {
       if (_focusRetourBarre.context == null) return KeyEventResult.ignored; // pas de barre (page complète)
       if (event is KeyDownEvent) {
-        _allerALaBarre(k == LogicalKeyboardKey.arrowUp ? '↑' : '↓');
+        if (k == LogicalKeyboardKey.arrowUp) {
+          _allerALaBarre('↑');
+        } else {
+          _allerEnBas('↓');
+        }
       }
       return KeyEventResult.handled;
     }
@@ -1109,8 +1138,43 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
 
   Future<dynamic> _appelNatif(MethodCall appel) async {
     if (appel.method != 'versBarre' || !mounted) return null;
-    _allerALaBarre('↑↓ (page)');
+    // 20 = KEYCODE_DPAD_DOWN ; ancienne version native sans argument : la barre
+    if (appel.arguments == 20) {
+      _allerEnBas('↓ (page)');
+    } else {
+      _allerALaBarre('↑ (page)');
+    }
     return null;
+  }
+
+  /// Affiche les bandeaux et met le focus sur le lecteur actif, en bas.
+  void _allerEnBas(String origine) {
+    if (_focusBandeBas.context == null) {
+      _allerALaBarre(origine); // pas de bandeau du bas : la barre, comme avant
+      return;
+    }
+    debugPrint("[Lecture] $origine : focus sur les lecteurs");
+    _montrerCommandes();
+    _focusBandeBas.requestFocus();
+  }
+
+  /// Dans un bandeau : ↑ (bas) ou ↓ (haut) rend le focus au lecteur ; ← → restent
+  /// dans le bandeau (portée de focus). Toute touche garde les bandeaux affichés.
+  KeyEventResult _toucheBandeau(KeyEvent event, {required bool haut}) {
+    if (event is KeyUpEvent || !CapacitesPlateforme.tv) return KeyEventResult.ignored;
+    final LogicalKeyboardKey k = event.logicalKey;
+    if (k == (haut ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.arrowUp)) {
+      if (event is KeyDownEvent) {
+        debugPrint("[Lecture] ${haut ? '↓' : '↑'} : retour au lecteur");
+        _focusLecteur.requestFocus();
+      }
+      return KeyEventResult.handled;
+    }
+    // vers l'extérieur de l'écran : rien (sinon le parcours irait dans la WebView)
+    if (k == (haut ? LogicalKeyboardKey.arrowUp : LogicalKeyboardKey.arrowDown)) {
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   /// Affiche la barre et met le focus sur son bouton Retour.
@@ -1349,13 +1413,20 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// en bas (lecteurs du site, autre source), par-dessus la vidéo.
   Widget _commandesPaysage(ColorScheme cs, TextTheme tt) {
     final List<LecteurSite> lecteurs = _etatCinema?.lecteurs ?? const [];
+    // ↓ depuis le lecteur : la puce du lecteur actif, sinon la première
+    final int cibleBas = lecteurs.isEmpty
+        ? -1
+        : lecteurs.firstWhere((l) => l.actif, orElse: () => lecteurs.first).index;
     final EnTeteLecture? e = widget.enTete;
     final bool fleches = widget.enchainer != null && e?.episode != null;
     const Color fond = Color(0xB80F1015);
     return Column(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Container(
+        FocusScope(
+          node: _scopeHaut,
+          onKeyEvent: (_, e) => _toucheBandeau(e, haut: true),
+          child: Container(
           color: fond,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(children: [
@@ -1395,17 +1466,22 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
               ),
           ]),
         ),
-        Container(
+        ),
+        FocusScope(
+          node: _scopeBas,
+          onKeyEvent: (_, e) => _toucheBandeau(e, haut: false),
+          child: Container(
           color: fond,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(children: [
               for (final l in lecteurs) ...[
-                _puceLecteur(l),
+                _puceLecteur(l, focusNode: l.index == cibleBas ? _focusBandeBas : null),
                 const SizedBox(width: 8),
               ],
               TextButton.icon(
+                focusNode: lecteurs.isEmpty ? _focusBandeBas : null,
                 onPressed: _autreSource,
                 icon: const Icon(Icons.swap_horiz_rounded),
                 label: const Text("Autre source"),
@@ -1421,12 +1497,14 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
             ]),
           ),
         ),
+        ),
       ],
     );
   }
 
   /// Puce d'un lecteur du site ; ⊘ s'il est à éviter (liste du serveur).
-  Widget _puceLecteur(LecteurSite l) => ChoiceChip(
+  Widget _puceLecteur(LecteurSite l, {FocusNode? focusNode}) => ChoiceChip(
+        focusNode: focusNode,
         avatar: lecteurEvite(l.libelle, widget.selecteurs.eviter)
             ? const Icon(Icons.do_not_disturb_on_outlined, size: 16)
             : null,
