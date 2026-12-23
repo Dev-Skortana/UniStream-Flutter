@@ -440,6 +440,7 @@ class AfficheOeuvre extends StatelessWidget {
               adresseSite: url,
               adresseSecours: secours,
               enTetesSite: referer == null ? null : {'Referer': referer!},
+              cacheWidth: ImageRepli.largeurPour(context, hauteur),
               repli: initialesSurFond,
               titre: titre),
         ),

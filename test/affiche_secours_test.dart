@@ -5,6 +5,7 @@ import 'package:unistream/Services/Features/Ajout_Oeuvre/Convertisseur_Ajout.dar
 import 'package:unistream/Services/Features/Download_Picture/Chaine_Affiches.dart';
 import 'package:unistream/Services/Features/Download_Picture/Picture_Downloader.dart';
 import 'package:unistream/Views/Templates/Image_Repli.dart';
+import 'package:unistream/Views/Templates/Recherche_Sites_Widgets.dart';
 
 /// `affiche_secours` (contrat du 22/12) : l'affiche du site, puis l'affiche de secours (TMDB ou AniList), puis les initiales.
 /// Cas réels du 21/12 : un 403 de VoirDrama, une fiche JustStream sans affiche.
@@ -84,7 +85,7 @@ void main() {
   group('ImageRepli', () {
     testWidgets('sans aucune adresse : le repli tout de suite', (t) async {
       await t.pumpWidget(const MaterialApp(
-          home: ImageRepli(adresseSite: null, adresseSecours: null, titre: 'T', repli: Text('T3'))));
+          home: ImageRepli(adresseSite: null, adresseSecours: null, cacheWidth: 100, titre: 'T', repli: Text('T3'))));
       expect(find.text('T3'), findsOneWidget);
       expect(find.byType(Image), findsNothing);
     });
@@ -96,17 +97,28 @@ void main() {
               adresseSite: _voirdrama,
               adresseSecours: _tmdb,
               enTetesSite: {'Referer': 'https://voirdrama.to/x'},
+              cacheWidth: 100,
               titre: 'T',
               repli: Text('T3'))));
       final image = t.widget<Image>(find.byType(Image));
-      final source = image.image as NetworkImage;
+      final source = (image.image as ResizeImage).imageProvider as NetworkImage;
       expect(source.url, _tmdb);
       expect(source.headers, isNull, reason: 'le Referer de la fiche ne part jamais vers TMDB');
     });
 
+    testWidgets('carte de l\'ajout : une grande image est décodée à la taille du cadre', (t) async {
+      await t.pumpWidget(const MaterialApp(
+          home: MediaQuery(
+              data: MediaQueryData(devicePixelRatio: 2),
+              child: Center(child: AfficheOeuvre(url: null, secours: _tmdb, titre: 'T')))));
+      final image = t.widget<Image>(find.byType(Image)).image as ResizeImage;
+      expect(image.width, 184, reason: 'hauteur du cadre (92) × densité (2)');
+      expect(image.allowUpscaling, isFalse);
+    });
+
     testWidgets('les deux refusées (le réseau des tests répond 400) : initiales, et adresses retenues', (t) async {
       await t.pumpWidget(const MaterialApp(
-          home: ImageRepli(adresseSite: _voirdrama, adresseSecours: _tmdb, titre: 'T', repli: Text('T3'))));
+          home: ImageRepli(adresseSite: _voirdrama, adresseSecours: _tmdb, cacheWidth: 100, titre: 'T', repli: Text('T3'))));
       for (var i = 0; i < 4; i++) {
         await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
         await t.pump();

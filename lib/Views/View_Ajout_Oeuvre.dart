@@ -523,13 +523,14 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
   }
 
   /// Aperçu : même chaîne de repli que les cartes et que le téléchargement de l'ajout
-  Widget _vignette(String? url, String? referer, String? secours, String titre, double largeur) => SizedBox(
+  Widget _vignette(BuildContext context, String? url, String? referer, String? secours, String titre, double largeur) => SizedBox(
         width: largeur,
         height: largeur * 1.5,
         child: ImageRepli(
             adresseSite: url,
             adresseSecours: secours,
             enTetesSite: referer == null ? null : {'Referer': referer},
+            cacheWidth: ImageRepli.largeurPour(context, largeur * 1.5),
             titre: titre,
             repli: const Icon(Icons.image_not_supported_outlined)),
       );
@@ -550,7 +551,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
       TextButton.icon(
           onPressed: occupe ? null : vm.fermerApercu, icon: const Icon(Icons.arrow_back), label: const Text('Résultats')),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _vignette(a.urlPoster, a.version.urlFiche, a.afficheSecours, a.titre, 100),
+        _vignette(context, a.urlPoster, a.version.urlFiche, a.afficheSecours, a.titre, 100),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
