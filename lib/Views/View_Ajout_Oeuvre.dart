@@ -3,6 +3,7 @@ import 'package:unistream/Views/Helpers/Defilement_Focus.dart';
 import 'package:unistream/Views/Helpers/Mise_En_Page.dart';
 import 'package:unistream/Views/Templates/Bouton_Theme.dart';
 import 'package:unistream/Views/Templates/Rangee_Puces.dart';
+import 'package:unistream/Views/Templates/Image_Repli.dart';
 import 'package:unistream/Views/Templates/Recherche_Sites_Widgets.dart';
 import 'package:unistream/Views/Templates/Saisie_Tv.dart';
 import 'package:gathering_datas_videos_from_web/gathering_datas_videos_from_web.dart';
@@ -438,12 +439,15 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
   Widget _groupe(BuildContext context, ViewmodelAjoutOeuvre vm, GroupeOeuvre g, bool occupe, Set<String> nouvelles) {
     final c = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
-    final affiche = g.versions.map((v) => v.urlPoster).whereType<String>().firstOrNull;
+    // la version qui fournit l'affiche fournit aussi son Referer (sa fiche)
+    final avecAffiche = g.versions.where((v) => v.urlPoster != null).firstOrNull;
+    final affiche = avecAffiche?.urlPoster;
+    final secours = g.versions.map((v) => v.afficheSecours).whereType<String>().firstOrNull;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: c.surfaceContainer, borderRadius: BorderRadius.circular(20)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        AfficheOeuvre(url: affiche, titre: g.titreOeuvre),
+        AfficheOeuvre(url: affiche, referer: avecAffiche?.urlFiche, secours: secours, titre: g.titreOeuvre),
         const SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -518,14 +522,16 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
         shape: const StadiumBorder());
   }
 
-  Widget _vignette(String? url, double largeur) => SizedBox(
+  /// Aperçu : même chaîne de repli que les cartes et que le téléchargement de l'ajout
+  Widget _vignette(String? url, String? referer, String? secours, String titre, double largeur) => SizedBox(
         width: largeur,
         height: largeur * 1.5,
-        child: url == null
-            ? const Icon(Icons.image_not_supported_outlined)
-            // certains sites refusent l'affichage direct (403) : l'icône remplace l'image, l'ajout la télécharge
-            // quand même avec le bon Referer
-            : Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.image_outlined)),
+        child: ImageRepli(
+            adresseSite: url,
+            adresseSecours: secours,
+            enTetesSite: referer == null ? null : {'Referer': referer},
+            titre: titre,
+            repli: const Icon(Icons.image_not_supported_outlined)),
       );
 
   Widget _ligne(String libelle, String valeur) => valeur.isEmpty
@@ -544,7 +550,7 @@ class ViewAjoutOeuvreState extends State<ViewAjoutOeuvre> {
       TextButton.icon(
           onPressed: occupe ? null : vm.fermerApercu, icon: const Icon(Icons.arrow_back), label: const Text('Résultats')),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _vignette(a.urlPoster, 100),
+        _vignette(a.urlPoster, a.version.urlFiche, a.afficheSecours, a.titre, 100),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -6,6 +6,7 @@ import 'package:unistream/Models/Ajout_Oeuvre.dart';
 import 'package:unistream/Models/Recherche_Sites.dart';
 import 'package:unistream/Services/Features/Recherche/Presentation_Recherche.dart';
 import 'package:unistream/Views/Helpers/Theme.dart';
+import 'package:unistream/Views/Templates/Image_Repli.dart';
 
 /// Les blocs de la recherche sur les sites dans l'écran d'ajout (maquette « Chercher partout », écrans A à E).
 /// Aucun état métier ici : tout vient de [EtatRecherche], les gestes remontent par les rappels.
@@ -400,22 +401,15 @@ class IntrouvableSites extends StatelessWidget {
 }
 
 /// Affiche arrondie ; sans image (absente, ou refusée par le site), les premières lettres du titre.
+/// Sans image (absente, ou refusée par le site puis sans affiche TMDB de secours) : les premières lettres du titre.
 class AfficheOeuvre extends StatelessWidget {
   final String? url;
+  final String? referer; // la fiche de la version qui fournit `url` : envoyé à l'affiche du site seulement
+  final String? secours; // `affiche_secours` (TMDB), essayée si `url` manque ou est refusée
   final String titre;
   final double largeur, hauteur;
-  const AfficheOeuvre({super.key, required this.url, required this.titre, this.largeur = 64, this.hauteur = 92});
-
-  // Diagnostic du 21/12 (fiches VoirAnime en initiales) : une trace par titre ou par adresse, pas une par image
-  static final Set<String> _tracees = {};
-  static void _tracer(String m) {
-    if (_tracees.add(m)) debugPrint('[Affiche] $m');
-  }
-
-  Widget _sansAdresse(Widget secours) {
-    _tracer('aucune adresse pour « $titre »');
-    return secours;
-  }
+  const AfficheOeuvre(
+      {super.key, required this.url, this.referer, this.secours, required this.titre, this.largeur = 64, this.hauteur = 92});
 
   static String initiales(String titre) {
     final mots = titre.split(RegExp(r'[^\p{L}\p{N}]+', unicode: true)).where((m) => m.isNotEmpty).toList();
@@ -427,7 +421,7 @@ class AfficheOeuvre extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
-    final secours = ColoredBox(
+    final initialesSurFond = ColoredBox(
       color: c.secondaryContainer,
       child: Center(
         child: Text(initiales(titre),
@@ -441,14 +435,13 @@ class AfficheOeuvre extends StatelessWidget {
         child: SizedBox(
           width: largeur,
           height: hauteur,
-          // certains sites refusent l'affichage direct (403) : l'ajout télécharge quand même l'affiche avec le
-          // bon Referer
-          child: url == null
-              ? _sansAdresse(secours)
-              : Image.network(url!, fit: BoxFit.cover, errorBuilder: (_, erreur, __) {
-                  _tracer('échec ${url!} : $erreur');
-                  return secours;
-                }),
+          // trace [Affiche] et repli : `ImageRepli` (une adresse refusée n'est plus réessayée de la session)
+          child: ImageRepli(
+              adresseSite: url,
+              adresseSecours: secours,
+              enTetesSite: referer == null ? null : {'Referer': referer!},
+              repli: initialesSurFond,
+              titre: titre),
         ),
       ),
     );
