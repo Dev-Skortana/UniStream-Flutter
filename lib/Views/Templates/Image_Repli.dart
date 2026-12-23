@@ -55,7 +55,7 @@ class _ImageRepliState extends State<ImageRepli> {
       final rien = widget.adresseSite == null && widget.adresseSecours == null;
       ImageRepli.tracer(rien ? 'aucune adresse pour « ${widget.titre} »' : 'plus d\'adresse pour « ${widget.titre} »');
     } else if (_adresses.first != widget.adresseSite) {
-      ImageRepli.tracer('secours TMDB pour « ${widget.titre} »');
+      ImageRepli.tracer('secours (${ChaineAffiches.hote(_adresses.first)}) pour « ${widget.titre} »');
     }
   }
 

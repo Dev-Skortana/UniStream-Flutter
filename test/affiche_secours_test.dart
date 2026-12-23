@@ -3,13 +3,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:unistream/Models/Ajout_Oeuvre.dart';
 import 'package:unistream/Services/Features/Ajout_Oeuvre/Convertisseur_Ajout.dart';
 import 'package:unistream/Services/Features/Download_Picture/Chaine_Affiches.dart';
+import 'package:unistream/Services/Features/Download_Picture/Picture_Downloader.dart';
 import 'package:unistream/Views/Templates/Image_Repli.dart';
 
-/// `affiche_secours` (contrat du 22/12) : l'affiche du site, puis l'affiche TMDB, puis les initiales.
+/// `affiche_secours` (contrat du 22/12) : l'affiche du site, puis l'affiche de secours (TMDB ou AniList), puis les initiales.
 /// Cas réels du 21/12 : un 403 de VoirDrama, une fiche JustStream sans affiche.
 
 const _voirdrama = 'https://voirdrama.to/wp-content/uploads/2022/09/thumb_632ec781d6d62-193x278.jpg';
 const _tmdb = 'https://image.tmdb.org/t/p/w342/abc.jpg';
+const _anilist = 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx20-dE6UHbFFg1A5.jpg';
 
 VersionTrouvee _version({String? poster, Object? secours = _tmdb}) => VersionTrouvee.depuisJson({
       'cle': 'juststream|/x', 'id_site': 'juststream', 'url_fiche': 'https://juststream/x', 'titre': 'Terminator 3',
@@ -55,6 +57,20 @@ void main() {
       expect(ChaineAffiches.aEssayer([null, _tmdb]), [_tmdb]);
       expect(ChaineAffiches.aEssayer([_tmdb, _tmdb]), [_tmdb]);
       expect(ChaineAffiches.aEssayer([null, null]), isEmpty);
+    });
+
+    test('secours AniList (proposition du 23/12) : aucun hôte n\'est filtré, la trace le nomme', () {
+      expect(_version(secours: _anilist).afficheSecours, _anilist);
+      expect(ChaineAffiches.aEssayer([_voirdrama, _anilist]), [_voirdrama, _anilist]);
+      expect(ChaineAffiches.hote(_anilist), 's4.anilist.co');
+      expect(ChaineAffiches.hote(_tmdb), 'image.tmdb.org');
+      expect(ChaineAffiches.hote('x'), 'hôte inconnu');
+    });
+
+    test('téléchargement : Referer de la fiche pour le site, aucun pour le secours', () {
+      expect(PictureDownloader.refererAEnvoyer(_voirdrama, 'https://voirdrama.to/x'), 'https://voirdrama.to/x');
+      expect(PictureDownloader.refererAEnvoyer(_anilist, ''), isEmpty);
+      expect(PictureDownloader.refererAEnvoyer(_anilist, null), 'https://s4.anilist.co/');
     });
 
     test('une adresse refusée n\'est plus réessayée de la session', () {

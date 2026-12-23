@@ -568,7 +568,7 @@ class _AfficheTv extends StatelessWidget {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(14),
               child: Stack(fit: StackFit.expand, children: [
-                // même Referer que le téléchargement des affiches pour celle du site ; puis l'affiche TMDB de secours
+                // même Referer que le téléchargement des affiches pour celle du site ; puis l'affiche de secours
                 ImageRepli(
                     adresseSite: o.urlPoster,
                     adresseSecours: o.afficheSecours,

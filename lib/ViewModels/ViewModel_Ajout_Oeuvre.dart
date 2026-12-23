@@ -7,6 +7,7 @@ import 'package:unistream/Models/Ajout_Oeuvre.dart';
 import 'package:unistream/Services/Databases/Ajout_Oeuvre_Manager.dart';
 import 'package:unistream/Services/Databases/Oeuvre_Lien_Manager.dart';
 import 'package:unistream/Services/Features/Ajout_Oeuvre/Convertisseur_Ajout.dart';
+import 'package:unistream/Services/Features/Download_Picture/Chaine_Affiches.dart';
 import 'package:unistream/Services/Features/Download_Picture/Picture_Downloader.dart';
 import 'package:unistream/Services/Features/Recherche/Presentation_Recherche.dart';
 import 'package:unistream/Services/Features/Recherche/Regle_Saisie.dart';
@@ -292,15 +293,18 @@ class ViewmodelAjoutOeuvre {
       // même repli que l'écran Enregistrements ; la synchronisation proposera l'affiche plus tard
       var lienAffiche = '${dossier.path}/video posters/visuals-NotFound-unsplash.jpg';
       var afficheOk = false;
-      // chaîne de repli (contrat du 22/12) : l'affiche du site avec le Referer de la fiche, puis l'affiche TMDB
-      // de secours, sans Referer ; sans quoi l'œuvre entrerait pour toujours sans affiche
-      for (final (url, referer) in [(a.urlPoster, a.version.urlFiche), (a.afficheSecours, null)]) {
+      // chaîne de repli (contrat du 22/12) : l'affiche du site avec le Referer de la fiche, puis l'affiche
+      // de secours, sans Referer (chaîne vide : `null` enverrait l'origine de l'image) ; sans quoi l'œuvre
+      // entrerait pour toujours sans affiche
+      for (final (url, referer) in [(a.urlPoster, a.version.urlFiche), (a.afficheSecours, '')]) {
         if (url == null) continue;
         final d = PictureDownloader(folder_app: dossier);
         if (await d.saveImage(url_poster: url, referer: referer)) {
           lienAffiche = d.filePath.path;
           afficheOk = true;
-          if (url != a.urlPoster) debugPrint('[Affiche] ajout de « ${a.titre} » : affiche TMDB de secours');
+          if (url != a.urlPoster) {
+            debugPrint('[Affiche] ajout de « ${a.titre} » : affiche de secours (${ChaineAffiches.hote(url)})');
+          }
           break;
         }
         debugPrint('[Affiche] ajout de « ${a.titre} » : téléchargement refusé ($url)');

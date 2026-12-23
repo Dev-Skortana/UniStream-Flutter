@@ -31,7 +31,7 @@ class PictureDownloader {
   /// [referer] : URL de la page (ou du site) d'où vient l'affiche,
   /// par ex. "https://voirdrama.to/". Indispensable pour les serveurs qui
   /// bloquent le « hotlinking » (erreur 403). Sans valeur, on utilise
-  /// l'origine de l'image elle-même.
+  /// l'origine de l'image elle-même ; une chaîne vide n'envoie aucun Referer.
   Future<bool> saveImage({required String url_poster, String? referer}) async {
     url_poster = adresseAbsolue(url_poster, referer);
     this._filePath =
@@ -51,6 +51,12 @@ class PictureDownloader {
     final Uri? page = referer == null ? null : Uri.tryParse(referer);
     if (page == null || !page.hasScheme) return u;
     return page.resolveUri(uri).toString();
+  }
+
+  /// Le Referer envoyé : [referer] s'il est donné (vide = aucun), sinon l'origine de l'image.
+  static String refererAEnvoyer(String url, String? referer) {
+    final Uri? uri = Uri.tryParse(url);
+    return referer ?? (uri != null && uri.hasScheme ? "${uri.origin}/" : "");
   }
 
   /// Nom de fichier sans la query string (?w=300…), qui casserait le chemin.
@@ -79,9 +85,7 @@ class PictureDownloader {
   Future<Response> _getResponsePicture(
       {required String url_poster, String? referer}) async {
     late Response response_picture;
-    final Uri? uri = Uri.tryParse(url_poster);
-    final String referer_value =
-        referer ?? (uri != null && uri.hasScheme ? "${uri.origin}/" : "");
+    final String referer_value = refererAEnvoyer(url_poster, referer);
     try {
       response_picture = await Dio().get(url_poster,
           options: Options(
