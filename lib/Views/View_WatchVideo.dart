@@ -171,6 +171,10 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   bool _retenuApplique = false;
   String? _noteRetenu;
 
+  /// Le lecteur retenu a été lu (mémoire de l'appareil) : avant, aucun choix
+  /// d'office, sinon un lecteur « à éviter » remplacé passerait devant lui.
+  bool _retenuLu = false;
+
   /// Site pour la mémoire des lecteurs : « JustStream », sinon le domaine.
   String get _siteMemoire => widget.enTete?.site ?? nameSite;
 
@@ -228,10 +232,10 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     final sel = widget.selecteurs;
     debugPrint(sel.vide
         ? "[Cinéma] $_nomDuSite : aucun sélecteur du serveur"
-        : "[Cinéma] $_nomDuSite : sélecteurs du serveur iframe=${sel.lecteur ?? '-'} "
-            "boutons=${sel.boutons ?? '-'} emplacement=${sel.emplacement ?? '-'}");
+        : "[Cinéma] $_nomDuSite : sélecteurs du serveur ${sel.trace}");
     LecteursRetenus.lire(_siteMemoire).then((r) {
       _retenu = r;
+      _retenuLu = true;
       _appliquerRetenu();
     });
   }
@@ -501,17 +505,76 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   }
 
   /// Les boutons de la page sont connus : le lecteur retenu pour ce site
-  /// est choisi d'office, une fois.
+  /// est choisi d'office, une fois ; à défaut, un lecteur que le serveur
+  /// signale comme à éviter est remplacé par le premier autre.
   void _appliquerRetenu() {
     final EtatCinema? e = _etatCinema;
-    if (_retenuApplique || e == null || !mounted) return;
-    final int? i = lecteurARetenir(e.lecteurs, _retenu);
-    if (i == null) return;
+    if (_retenuApplique || !_retenuLu || e == null || !mounted) return;
+    final ChoixDOffice? c = choixDOffice(e.lecteurs, _retenu, widget.selecteurs.eviter);
+    if (c == null) return;
     _retenuApplique = true;
-    final String libelle = e.lecteurs.firstWhere((l) => l.index == i).libelle;
-    debugPrint("[Cinéma] $_siteMemoire : lecteur retenu « $libelle »");
-    _choisirLecteur(i, manuel: false);
-    setState(() => _noteRetenu = "« $libelle » choisi d'office : il marchait la dernière fois.");
+    final String libelle = e.lecteurs.firstWhere((l) => l.index == c.index).libelle;
+    final String evite = e.lecteurs.firstWhere((l) => l.actif, orElse: () => e.lecteurs.first).libelle;
+    debugPrint(c.retenu
+        ? "[Cinéma] $_siteMemoire : lecteur retenu « $libelle »"
+        : "[Cinéma] $_siteMemoire : « $evite » à éviter, « $libelle » choisi d'office");
+    _choisirLecteur(c.index, manuel: false);
+    setState(() => _noteRetenu = c.retenu
+        ? "« $libelle » choisi d'office : il marchait la dernière fois."
+        : "« $libelle » choisi d'office : « $evite » est souvent bloqué dans l'appli.");
+  }
+
+  /// Retrait de la protection (sandbox) que le site pose sur son lecteur :
+  /// l'avertissement de l'appli d'abord, jamais automatique, jamais retenu.
+  Future<void> _demanderDeblocage() async {
+    final String? texte = widget.selecteurs.debloquer;
+    if (texte == null) return;
+    setState(() => _aide = false);
+    final bool? oui = await showDialog<bool>(
+      context: context,
+      builder: (d) => Theme(
+        data: darkMode,
+        child: AlertDialog(
+          title: const Text("Retirer la protection du lecteur ?"),
+          content: const Text(
+              "Le site isole son lecteur pour l'empêcher d'ouvrir des fenêtres et d'afficher "
+              "des publicités. Certains lecteurs ne démarrent pas ainsi.\n\n"
+              "Sans cette protection, le lecteur peut afficher des publicités intrusives et "
+              "tenter d'ouvrir d'autres sites. L'appli continue de refuser les fenêtres et "
+              "les redirections qu'elle voit, mais pas forcément tout.\n\n"
+              "Ce choix ne vaut que pour cette page."),
+          actions: [
+            TextButton(
+                autofocus: true,
+                onPressed: () => Navigator.of(d).pop(false),
+                child: const Text("Annuler")),
+            FilledButton.tonal(
+                onPressed: () => Navigator.of(d).pop(true),
+                child: const Text("Retirer la protection")),
+          ],
+        ),
+      ),
+    );
+    if (oui != true || !mounted) return;
+    debugPrint("[Cinéma] $_nomDuSite : protection du site retirée à la demande");
+    _js("window.__usCinema && window.__usCinema.debloquer(${jsonEncode(texte)});");
+  }
+
+  /// Compte rendu du script (canal [ScriptsCinema.canalAction]).
+  void _recevoirAction(Object? message) {
+    Map? m;
+    try {
+      final Object? j = message is String ? jsonDecode(message) : message;
+      if (j is Map) m = j;
+    } catch (_) {}
+    final Object? r = m?['debloquer'];
+    if (r == null || !mounted) return;
+    debugPrint("[Cinéma] $_nomDuSite : retrait de la protection : $r");
+    if (r == 'fait') return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+        content: Text(r == 'introuvable'
+            ? "Le site ne propose pas de retirer la protection sur cette page."
+            : "Le site n'a pas confirmé : essaie la page complète.")));
   }
 
   void _pageComplete({bool introuvable = false}) {
@@ -551,6 +614,9 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// Bouton de lecteur du site [index] : le script appuie dessus.
   void _choisirLecteur(int index, {bool manuel = true}) {
     final EtatCinema? e = _etatCinema;
+    // le lecteur déjà actif : retenu s'il est touché, mais pas rappuyé
+    // (FRAnime le rechargerait)
+    final bool dejaActif = e != null && e.lecteurs.any((l) => l.index == index && l.actif);
     if (manuel && e != null) {
       // choisi à la main = celui qui marche : retenu pour ce site
       final String libelle =
@@ -561,6 +627,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
       }
       _noteRetenu = null;
     }
+    if (dejaActif) return;
     setState(() {
       _aide = false;
       if (e != null) {
@@ -930,6 +997,18 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                       _recevoirCinema(args.isEmpty ? null : args.first);
                       return null;
                     });
+                controller.addJavaScriptHandler(
+                    handlerName: ScriptsCinema.canalAction,
+                    callback: (args) {
+                      _recevoirAction(args.isEmpty ? null : args.first);
+                      return null;
+                    });
+              },
+              // Toute nouvelle fenêtre est refusée (pub, lecteur sans
+              // protection) : la demande est prise en charge et rien ne s'ouvre.
+              onCreateWindow: (controller, action) async {
+                debugPrint("[Pub] fenêtre refusée : ${action.request.url}");
+                return true;
               },
               shouldOverrideUrlLoading: _filtrerNavigation,
               shouldInterceptRequest: _parRequete
@@ -1143,16 +1222,15 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
           Text("Lecteurs du site", style: titre),
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final l in lecteurs)
-              ChoiceChip(
-                label: Text(l.libelle),
-                selected: l.actif,
-                onSelected: (_) => _choisirLecteur(l.index),
-              ),
+            for (final l in lecteurs) _puceLecteur(l),
           ]),
           const SizedBox(height: 6),
           Text("Repris des boutons de la page : toucher un lecteur appuie sur le bouton du site.",
               style: note),
+          if (lecteurs.any((l) => lecteurEvite(l.libelle, widget.selecteurs.eviter))) ...[
+            const SizedBox(height: 4),
+            Text("⊘ : lecteur souvent bloqué dans l'appli, jamais choisi d'office.", style: note),
+          ],
           if (_noteRetenu != null) ...[
             const SizedBox(height: 6),
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1208,6 +1286,14 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                   label: const Text("Autre source"),
                 ),
                 const SizedBox(height: 8),
+                if (widget.selecteurs.debloquer != null) ...[
+                  FilledButton.tonalIcon(
+                    onPressed: _demanderDeblocage,
+                    icon: const Icon(Icons.shield_outlined),
+                    label: const Text("Retirer la protection du site…"),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 FilledButton.tonalIcon(
                   onPressed: () => _pageComplete(),
                   icon: const Icon(Icons.web_asset_rounded),
@@ -1316,11 +1402,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
             scrollDirection: Axis.horizontal,
             child: Row(children: [
               for (final l in lecteurs) ...[
-                ChoiceChip(
-                  label: Text(l.libelle),
-                  selected: l.actif,
-                  onSelected: (_) => _choisirLecteur(l.index),
-                ),
+                _puceLecteur(l),
                 const SizedBox(width: 8),
               ],
               TextButton.icon(
@@ -1328,12 +1410,30 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                 icon: const Icon(Icons.swap_horiz_rounded),
                 label: const Text("Autre source"),
               ),
+              // TV : seul chemin vers le retrait de la protection (l'aide
+              // « ne démarre pas » est sous le lecteur, en portrait)
+              if (widget.selecteurs.debloquer != null)
+                TextButton.icon(
+                  onPressed: _demanderDeblocage,
+                  icon: const Icon(Icons.shield_outlined),
+                  label: const Text("Lecteur bloqué ?"),
+                ),
             ]),
           ),
         ),
       ],
     );
   }
+
+  /// Puce d'un lecteur du site ; ⊘ s'il est à éviter (liste du serveur).
+  Widget _puceLecteur(LecteurSite l) => ChoiceChip(
+        avatar: lecteurEvite(l.libelle, widget.selecteurs.eviter)
+            ? const Icon(Icons.do_not_disturb_on_outlined, size: 16)
+            : null,
+        label: Text(l.libelle),
+        selected: l.actif,
+        onSelected: (_) => _choisirLecteur(l.index),
+      );
 
   /// Titre de la barre : « Frieren », puis « S1·É3 · JustStream [VF] ».
   Widget _titre(ColorScheme cs, TextTheme tt) {

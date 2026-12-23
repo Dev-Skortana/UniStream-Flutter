@@ -107,4 +107,88 @@ void main() {
       expect(lecteurARetenir(lecteurs, null), isNull);
     });
   });
+
+  group('FRAnime : liste à ouvrir, lancer, éviter, débloquer (contrat du 21/12)', () {
+    const lecture = {
+      'iframe': '#margin-player iframe',
+      'emplacement': '#margin-player',
+      'ouvrir': 'button[id^="headlessui-listbox-button"]',
+      'boutons': '[role="listbox"] [role="option"]',
+      'lancer': '#margin-player button.video-fill',
+      'eviter': ['uqload'],
+      'debloquer': 'Désactiver la protection',
+    };
+
+    test('les quatre clés sont lues', () {
+      final s = SelecteursLecture.depuisJson(lecture);
+      expect(s.ouvrir, 'button[id^="headlessui-listbox-button"]');
+      expect(s.lancer, '#margin-player button.video-fill');
+      expect(s.eviter, ['uqload']);
+      expect(s.debloquer, 'Désactiver la protection');
+      expect(SelecteursLecture.depuisJson({'debloquer': ' x '}).vide, isFalse);
+      expect(SelecteursLecture.depuisJson({'eviter': ['uqload']}).vide, isFalse);
+    });
+
+    test('« eviter » : clés normalisées, 4 caractères au moins, texte seul accepté', () {
+      expect(SelecteursLecture.depuisJson({'eviter': ['UQ-Load', 'vk', '', 3]}).eviter, ['uqload']);
+      expect(SelecteursLecture.depuisJson({'eviter': 'Uqload'}).eviter, ['uqload']);
+      expect(SelecteursLecture.depuisJson({'eviter': {'a': 1}}).eviter, isEmpty);
+    });
+
+    test('le script reçoit ouvrir et lancer, pas eviter ni debloquer (décidés côté appli)', () {
+      final j = SelecteursLecture.depuisJson(lecture).versJson();
+      expect(j['ouvrir'], isNotNull);
+      expect(j['lancer'], isNotNull);
+      expect(j.containsKey('eviter'), isFalse);
+      expect(j.containsKey('debloquer'), isFalse);
+    });
+
+    test('trace lisible', () {
+      expect(SelecteursLecture.depuisJson(lecture).trace,
+          contains('eviter=uqload debloquer=« Désactiver la protection »'));
+      expect(const SelecteursLecture(lecteur: 'x').trace, 'iframe=x boutons=- emplacement=-');
+    });
+
+    group('choix d\'office', () {
+      LecteurSite l(int i, String nom, {bool actif = false}) =>
+          LecteurSite(index: i, libelle: nom, actif: actif);
+      const ev = ['uqload'];
+
+      test('le lecteur actif à éviter est remplacé par le premier autre', () {
+        final c = choixDOffice([l(0, 'Lecteur UQLOAD', actif: true), l(1, 'Lecteur VIDMOLY'), l(2, 'Lecteur SIBNET')], null, ev);
+        expect(c?.index, 1);
+        expect(c?.retenu, isFalse);
+      });
+      test('le retenu passe avant, même s\'il est à éviter (choix de l\'utilisateur)', () {
+        final ls = [l(0, 'Lecteur VIDMOLY', actif: true), l(1, 'Lecteur UQLOAD')];
+        expect(choixDOffice(ls, cleLecteur('Lecteur UQLOAD'), ev)?.index, 1);
+        expect(choixDOffice(ls, cleLecteur('Lecteur UQLOAD'), ev)?.retenu, isTrue);
+        expect(choixDOffice(ls, cleLecteur('Lecteur VIDMOLY'), ev), isNull); // déjà actif
+      });
+      test('rien à faire : actif non évité, tous évités, ou actif inconnu', () {
+        expect(choixDOffice([l(0, 'Lecteur VIDMOLY', actif: true), l(1, 'Lecteur UQLOAD')], null, ev), isNull);
+        expect(choixDOffice([l(0, 'Lecteur UQLOAD', actif: true), l(1, 'UQLOAD 2')], null, ev), isNull);
+        expect(choixDOffice([l(0, 'Lecteur UQLOAD'), l(1, 'Lecteur VIDMOLY')], null, ev), isNull);
+        expect(choixDOffice([l(0, 'Lecteur UQLOAD', actif: true), l(1, 'Lecteur VIDMOLY')], null, const []), isNull);
+      });
+      test('lecteurEvite compare sans casse ni ponctuation, par inclusion', () {
+        expect(lecteurEvite('Lecteur UQ-LOAD (HD)', ev), isTrue);
+        expect(lecteurEvite('Lecteur VIDMOLY', ev), isFalse);
+      });
+    });
+
+    test('script : emplacement du serveur avant l\'heuristique, actif jamais rappuyé, protection par l\'avertissement', () {
+      final js = ScriptsCinema.fin(SelecteursLecture.depuisJson(lecture));
+      // la pub plein écran de FRAnime n'est plus prise pour le lecteur
+      expect(js, contains('var place = placeDuServeur();'));
+      expect(js, contains('lecteurReel(placeDuServeur() ? lecteur : null)'));
+      // l'option active n'est jamais recliquée (elle rechargerait le lecteur)
+      expect(js, contains('if (estActif(g.el)) return false;'));
+      expect(js, contains('if (!estActif(b[k])) { b[k].click(); apresChoix(); }'));
+      // retrait de la protection : deux boutons de même texte, comptes rendus sur leur canal
+      expect(js, contains("callHandler('cinema_action'"));
+      expect(js, contains('premiers.indexOf(b) < 0'));
+      expect(js, isNot(contains('checkbox')));
+    });
+  });
 }
