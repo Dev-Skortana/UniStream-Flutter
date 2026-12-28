@@ -85,6 +85,57 @@ void main() {
     });
   });
 
+  group('affiche de secours', () {
+    const morte = 'https://voiranime.cx/wp-content/uploads/2025/09/x.png';
+    const kitsu = 'https://media.kitsu.app/x.jpg';
+    const page = 'https://voiranime.cx/anime/x/';
+    const local = EtatLocal(titre: 'X');
+    List<AdresseAffiche> affiches(Map<String, dynamic>? fiche, {Map<String, dynamic> champs = const {}}) =>
+        ComparateurSynchronisation.comparer(local, details(champs: champs), fiche).single.affiches;
+
+    test('site puis secours ; secours seul si le site n\'a rien (null ou vide)', () {
+      expect(affiches({'url_poster': morte, 'affiche_secours': kitsu}),
+          [(url: morte, secours: false), (url: kitsu, secours: true)]);
+      for (final vide in [null, '']) {
+        expect(affiches({'url_poster': vide, 'affiche_secours': kitsu}, champs: {'url_poster': vide}),
+            [(url: kitsu, secours: true)]);
+      }
+    });
+
+    test('fiche null, secours absent ou relatif : comme avant', () {
+      expect(affiches(null, champs: {'url_poster': morte}), [(url: morte, secours: false)]);
+      expect(affiches({'url_poster': morte, 'affiche_secours': '/x.jpg'}), [(url: morte, secours: false)]);
+      expect(ComparateurSynchronisation.comparer(local, details(), null), isEmpty);
+    });
+
+    test('affiche déjà sur l\'appareil : le secours ne propose rien', () {
+      const present = EtatLocal(titre: 'X', lienAffiche: '/data/a.jpg', afficheExiste: true);
+      expect(ComparateurSynchronisation.comparer(present, details(), {'affiche_secours': kitsu}), isEmpty);
+    });
+
+    test('téléchargement du site en échec (404) : secours, sans Referer', () async {
+      final appels = <(String, String?)>[];
+      final prise = await ComparateurSynchronisation.premiereTelechargee(
+          affiches({'url_poster': morte, 'affiche_secours': kitsu}), page, (url, referer) async {
+        appels.add((url, referer));
+        return url == kitsu;
+      });
+      expect(prise?.url, kitsu);
+      expect(appels, [(morte, page), (kitsu, '')]);
+    });
+
+    test('site téléchargé : secours jamais demandé ; tout en échec : null', () async {
+      final a = affiches({'url_poster': morte, 'affiche_secours': kitsu});
+      var appels = 0;
+      final prise = await ComparateurSynchronisation.premiereTelechargee(a, page, (_, __) async {
+        appels++;
+        return true;
+      });
+      expect((prise?.url, appels), (morte, 1));
+      expect(await ComparateurSynchronisation.premiereTelechargee(a, page, (_, __) async => false), isNull);
+    });
+  });
+
   test('dureeDepuisMinutes', () {
     expect(ComparateurSynchronisation.dureeDepuisMinutes(95), '01:35:00');
     expect(ComparateurSynchronisation.dureeDepuisMinutes(5000), '23:59:00');

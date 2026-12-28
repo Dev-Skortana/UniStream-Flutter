@@ -25,6 +25,9 @@ class EtatLocal {
   });
 }
 
+/// Une affiche à télécharger ; [secours] : `affiche_secours` du serveur, demandée sans Referer.
+typedef AdresseAffiche = ({String url, bool secours});
+
 enum TypeChangement { description, duree, annee, affiche, episodes, saison }
 
 /// Un changement proposé. [avant]/[apres] servent à l'affichage ; [valeur] et [saison] à l'écriture.
@@ -34,8 +37,9 @@ class Changement {
   final String apres;
   final Object? valeur; // texte complet, « HH:MM:SS », « AAAA-MM-JJ », adresse d'affiche, nombre d'épisodes
   final int? saison;
+  final List<AdresseAffiche> affiches; // type affiche : les adresses à essayer, dans l'ordre
 
-  const Changement(this.type, this.avant, this.apres, {this.valeur, this.saison});
+  const Changement(this.type, this.avant, this.apres, {this.valeur, this.saison, this.affiches = const []});
 
   String get libelle => switch (type) {
         TypeChangement.description => 'Description',
