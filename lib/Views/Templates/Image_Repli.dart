@@ -11,7 +11,10 @@ class ImageRepli extends StatefulWidget {
   final Widget repli;
   final String titre; // pour les traces
   final BoxFit fit;
-  final int? cacheWidth;
+
+  /// Largeur de décodage en pixels, obligatoire : certaines sources donnent des originaux (Kitsu : 2482×3510,
+  /// soit 35 Mo une fois décodés). Une image plus petite n'est pas agrandie.
+  final int cacheWidth;
 
   const ImageRepli({
     super.key,
@@ -21,7 +24,7 @@ class ImageRepli extends StatefulWidget {
     required this.titre,
     this.enTetesSite,
     this.fit = BoxFit.cover,
-    this.cacheWidth,
+    required this.cacheWidth,
   });
 
   // une trace par adresse ou par titre, pas une par image construite
@@ -29,6 +32,11 @@ class ImageRepli extends StatefulWidget {
   static void tracer(String m) {
     if (_tracees.add(m)) debugPrint('[Affiche] $m');
   }
+
+  /// Largeur de décodage pour un cadre de [hauteur] (pixels logiques). On part de la hauteur, le grand côté : en
+  /// `BoxFit.cover`, une image jusqu'au format carré reste nette.
+  static int largeurPour(BuildContext context, double hauteur) =>
+      (hauteur * MediaQuery.devicePixelRatioOf(context)).ceil();
 
   @override
   State<ImageRepli> createState() => _ImageRepliState();

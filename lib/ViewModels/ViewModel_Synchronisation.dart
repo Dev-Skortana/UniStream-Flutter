@@ -3,6 +3,7 @@ import 'package:unistream/Helpers/Manager_Of_Location_Folder_File_Of_App.dart';
 import 'package:unistream/Models/Synchronisation.dart';
 import 'package:unistream/Services/Databases/Oeuvre_Lien_Manager.dart';
 import 'package:unistream/Services/Databases/Synchronisation_Manager.dart';
+import 'package:unistream/Services/Features/Download_Picture/Chaine_Affiches.dart';
 import 'package:unistream/Services/Features/Download_Picture/Picture_Downloader.dart';
 import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
 import 'package:unistream/Services/Features/Synchronisation/Comparateur_Synchronisation.dart';
@@ -133,8 +134,14 @@ class ViewmodelSynchronisation {
         if (affiche != null) {
           // téléchargement AVANT la transaction : un réseau lent ne bloque pas la base
           final d = PictureDownloader(folder_app: dossier);
-          if (await d.saveImage(url_poster: '${affiche.valeur}', referer: a.urlFiche)) {
+          final prise = await ComparateurSynchronisation.premiereTelechargee(affiche.affiches, a.urlFiche,
+              (url, referer) => d.saveImage(url_poster: url, referer: referer));
+          if (prise != null) {
             cheminAffiche = d.filePath.path;
+            if (prise.secours) {
+              debugPrint('[Affiche] synchronisation de « ${a.titre} » : '
+                  'affiche de secours (${ChaineAffiches.hote(prise.url)})');
+            }
           } else {
             erreurs.add('${a.titre} : affiche non téléchargée (gardée telle quelle)');
             aEcrire = aEcrire.where((c) => c.type != TypeChangement.affiche).toList();
