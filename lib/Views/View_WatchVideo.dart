@@ -171,6 +171,10 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   bool _retenuApplique = false;
   String? _noteRetenu;
 
+  /// Le lecteur retenu a été lu (mémoire de l'appareil) : avant, aucun choix
+  /// d'office, sinon un lecteur « à éviter » remplacé passerait devant lui.
+  bool _retenuLu = false;
+
   /// Site pour la mémoire des lecteurs : « JustStream », sinon le domaine.
   String get _siteMemoire => widget.enTete?.site ?? nameSite;
 
@@ -228,10 +232,10 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     final sel = widget.selecteurs;
     debugPrint(sel.vide
         ? "[Cinéma] $_nomDuSite : aucun sélecteur du serveur"
-        : "[Cinéma] $_nomDuSite : sélecteurs du serveur iframe=${sel.lecteur ?? '-'} "
-            "boutons=${sel.boutons ?? '-'} emplacement=${sel.emplacement ?? '-'}");
+        : "[Cinéma] $_nomDuSite : sélecteurs du serveur ${sel.trace}");
     LecteursRetenus.lire(_siteMemoire).then((r) {
       _retenu = r;
+      _retenuLu = true;
       _appliquerRetenu();
     });
   }
@@ -332,6 +336,9 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     if (CapacitesPlateforme.tv) _plateforme.setMethodCallHandler(null);
     _focusLecteur.dispose();
     _focusRetourBarre.dispose();
+    _scopeHaut.dispose();
+    _scopeBas.dispose();
+    _focusBandeBas.dispose();
     // Le widget InAppWebView détruit LUI-MÊME son contrôleur : l'appeler ici
     // une deuxième fois provoquait « used after being disposed ».
     _webViewController = null;
@@ -371,7 +378,13 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     if (!_commandes) setState(() => _commandes = true);
     _minuteurCommandes?.cancel();
     _minuteurCommandes = Timer(const Duration(seconds: 3), () {
-      if (mounted) setState(() => _commandes = false);
+      if (!mounted) return;
+      // un bandeau a le focus (télécommande) : il reste affiché
+      if (_scopeHaut.hasFocus || _scopeBas.hasFocus) {
+        _montrerCommandes();
+        return;
+      }
+      setState(() => _commandes = false);
     });
   }
 
@@ -501,17 +514,111 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   }
 
   /// Les boutons de la page sont connus : le lecteur retenu pour ce site
-  /// est choisi d'office, une fois.
+  /// est choisi d'office, une fois ; à défaut, un lecteur que le serveur
+  /// signale comme à éviter est remplacé par le premier autre.
   void _appliquerRetenu() {
     final EtatCinema? e = _etatCinema;
-    if (_retenuApplique || e == null || !mounted) return;
-    final int? i = lecteurARetenir(e.lecteurs, _retenu);
-    if (i == null) return;
+    if (_retenuApplique || !_retenuLu || e == null || !mounted) return;
+    final ChoixDOffice? c = choixDOffice(e.lecteurs, _retenu, widget.selecteurs.eviter);
+    if (c == null) return;
     _retenuApplique = true;
-    final String libelle = e.lecteurs.firstWhere((l) => l.index == i).libelle;
-    debugPrint("[Cinéma] $_siteMemoire : lecteur retenu « $libelle »");
-    _choisirLecteur(i, manuel: false);
-    setState(() => _noteRetenu = "« $libelle » choisi d'office : il marchait la dernière fois.");
+    final String libelle = e.lecteurs.firstWhere((l) => l.index == c.index).libelle;
+    final String evite = e.lecteurs.firstWhere((l) => l.actif, orElse: () => e.lecteurs.first).libelle;
+    debugPrint(c.retenu
+        ? "[Cinéma] $_siteMemoire : lecteur retenu « $libelle »"
+        : "[Cinéma] $_siteMemoire : « $evite » à éviter, « $libelle » choisi d'office");
+    _choisirLecteur(c.index, manuel: false);
+    setState(() => _noteRetenu = c.retenu
+        ? "« $libelle » choisi d'office : il marchait la dernière fois."
+        : "« $libelle » choisi d'office : « $evite » est souvent bloqué dans l'appli.");
+  }
+
+  /// Retrait de la protection (sandbox) que le site pose sur son lecteur :
+  /// l'avertissement de l'appli d'abord, jamais automatique, jamais retenu.
+  Future<void> _demanderDeblocage() async {
+    final String? texte = widget.selecteurs.debloquer;
+    if (texte == null) return;
+    setState(() => _aide = false);
+    final bool? oui = await showDialog<bool>(
+      context: context,
+      builder: (d) => Theme(
+        data: darkMode,
+        child: AlertDialog(
+          title: const Text("Retirer la protection du lecteur ?"),
+          content: const Text(
+              "Le site isole son lecteur pour l'empêcher d'ouvrir des fenêtres et d'afficher "
+              "des publicités. Certains lecteurs ne démarrent pas ainsi.\n\n"
+              "Sans cette protection, le lecteur peut afficher des publicités intrusives et "
+              "tenter d'ouvrir d'autres sites. L'appli continue de refuser les fenêtres et "
+              "les redirections qu'elle voit, mais pas forcément tout.\n\n"
+              "Ce choix ne vaut que pour cette page."),
+          actions: [
+            TextButton(
+                autofocus: true,
+                onPressed: () => Navigator.of(d).pop(false),
+                child: const Text("Annuler")),
+            FilledButton.tonal(
+                onPressed: () => Navigator.of(d).pop(true),
+                child: const Text("Retirer la protection")),
+          ],
+        ),
+      ),
+    );
+    if (oui != true || !mounted) return;
+    debugPrint("[Cinéma] $_nomDuSite : protection du site retirée à la demande");
+    _js("window.__usCinema && window.__usCinema.debloquer(${jsonEncode(texte)});");
+  }
+
+  /// Compte rendu du script (canal [ScriptsCinema.canalAction]).
+  void _recevoirAction(Object? message) {
+    Map? m;
+    try {
+      final Object? j = message is String ? jsonDecode(message) : message;
+      if (j is Map) m = j;
+    } catch (_) {}
+    final Object? choix = m?['choix'];
+    if (choix != null) {
+      debugPrint("[Cinéma] $_nomDuSite : choix de « $choix » : ${m?['resultat']}"
+          "${m?['ms'] == null ? '' : ' (${m?['ms']} ms)'}");
+      return;
+    }
+    final Object? relance = m?['relance'];
+    if (relance != null) {
+      debugPrint("[Cinéma] $_nomDuSite : relance après le changement de lecteur : $relance "
+          "(${m?['clics']} clic(s) sur ▶, ${m?['ms']} ms)");
+      if (relance == 'lecteur chargé') _lecteurPret();
+      return;
+    }
+    final Object? r = m?['debloquer'];
+    if (r == null || !mounted) return;
+    debugPrint("[Cinéma] $_nomDuSite : retrait de la protection : $r");
+    if (r == 'fait') return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+        content: Text(r == 'introuvable'
+            ? "Le site ne propose pas de retirer la protection sur cette page."
+            : "Le site n'a pas confirmé : essaie la page complète.")));
+  }
+
+  /// Le nouveau lecteur est chargé. Beaucoup attendent encore leur propre ▶ :
+  /// il est dans une iframe d'un autre site, l'appli ne peut ni le cliquer par
+  /// script ni savoir si la vidéo joue. Pas de toucher automatique : il
+  /// mettrait en pause un lecteur qui démarre seul. Le geste est préparé : sur
+  /// TV, la télécommande revient au lecteur, et OK suffit.
+  void _lecteurPret() {
+    if (!mounted || !_cinema) return;
+    final bool tv = CapacitesPlateforme.tv;
+    // seulement si l'utilisateur est resté sur les puces des lecteurs
+    if (tv && _scopeBas.hasFocus) {
+      debugPrint("[Lecture] lecteur prêt : focus rendu au lecteur");
+      _focusLecteur.requestFocus();
+    }
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+          duration: const Duration(seconds: 5),
+          content: Text(tv
+              ? "Lecteur prêt. Si la vidéo ne démarre pas, appuie sur OK."
+              : "Lecteur prêt. Si la vidéo ne démarre pas, touche ▶ dans le lecteur.")));
   }
 
   void _pageComplete({bool introuvable = false}) {
@@ -551,6 +658,9 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// Bouton de lecteur du site [index] : le script appuie dessus.
   void _choisirLecteur(int index, {bool manuel = true}) {
     final EtatCinema? e = _etatCinema;
+    // le lecteur déjà actif : retenu s'il est touché, mais pas rappuyé
+    // (FRAnime le rechargerait)
+    final bool dejaActif = e != null && e.lecteurs.any((l) => l.index == index && l.actif);
     if (manuel && e != null) {
       // choisi à la main = celui qui marche : retenu pour ce site
       final String libelle =
@@ -561,6 +671,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
       }
       _noteRetenu = null;
     }
+    if (dejaActif) return;
     setState(() {
       _aide = false;
       if (e != null) {
@@ -930,6 +1041,18 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                       _recevoirCinema(args.isEmpty ? null : args.first);
                       return null;
                     });
+                controller.addJavaScriptHandler(
+                    handlerName: ScriptsCinema.canalAction,
+                    callback: (args) {
+                      _recevoirAction(args.isEmpty ? null : args.first);
+                      return null;
+                    });
+              },
+              // Toute nouvelle fenêtre est refusée (pub, lecteur sans
+              // protection) : la demande est prise en charge et rien ne s'ouvre.
+              onCreateWindow: (controller, action) async {
+                debugPrint("[Pub] fenêtre refusée : ${action.request.url}");
+                return true;
               },
               shouldOverrideUrlLoading: _filtrerNavigation,
               shouldInterceptRequest: _parRequete
@@ -980,6 +1103,16 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// Bouton Retour de la barre : là où ↑ amène le focus depuis le lecteur.
   final FocusNode _focusRetourBarre = FocusNode(debugLabel: 'barre · retour');
 
+  /// Bandeaux du haut et du bas (paysage, TV) : chacun est une portée de focus,
+  /// pour que ← → restent dans le bandeau. Sans cela, la WebView, dont le
+  /// rectangle contient les bandeaux, était choisie à la place du voisin.
+  final FocusScopeNode _scopeHaut = FocusScopeNode(debugLabel: 'bandeau · haut');
+  final FocusScopeNode _scopeBas = FocusScopeNode(debugLabel: 'bandeau · bas');
+
+  /// Là où ↓ amène le focus depuis le lecteur : la puce du lecteur actif (à
+  /// défaut la première, ou « Autre source » s'il n'y a pas de puce).
+  final FocusNode _focusBandeBas = FocusNode(debugLabel: 'bandeau bas · lecteur');
+
   /// Identifiants des touchers simulés : loin de ceux d'un vrai écran tactile.
   static int _pointeurSimule = 1 << 20;
 
@@ -1006,13 +1139,17 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
       if (event is KeyDownEvent) _toucherLecteur();
       return KeyEventResult.handled;
     }
-    // ↑ ↓ : vers la barre. Le parcours aux flèches ne peut pas y mener seul :
-    // la barre est posée PAR-DESSUS la WebView, ses boutons sont à
-    // l'intérieur du rectangle du lecteur, donc jamais « au-dessus » de lui.
+    // ↑ vers la barre du haut, ↓ vers les lecteurs du bas. Le parcours aux
+    // flèches ne peut pas y mener seul : les bandeaux sont posés PAR-DESSUS
+    // la WebView, à l'intérieur du rectangle du lecteur.
     if (k == LogicalKeyboardKey.arrowUp || k == LogicalKeyboardKey.arrowDown) {
       if (_focusRetourBarre.context == null) return KeyEventResult.ignored; // pas de barre (page complète)
       if (event is KeyDownEvent) {
-        _allerALaBarre(k == LogicalKeyboardKey.arrowUp ? '↑' : '↓');
+        if (k == LogicalKeyboardKey.arrowUp) {
+          _allerALaBarre('↑');
+        } else {
+          _allerEnBas('↓');
+        }
       }
       return KeyEventResult.handled;
     }
@@ -1030,8 +1167,43 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
 
   Future<dynamic> _appelNatif(MethodCall appel) async {
     if (appel.method != 'versBarre' || !mounted) return null;
-    _allerALaBarre('↑↓ (page)');
+    // 20 = KEYCODE_DPAD_DOWN ; ancienne version native sans argument : la barre
+    if (appel.arguments == 20) {
+      _allerEnBas('↓ (page)');
+    } else {
+      _allerALaBarre('↑ (page)');
+    }
     return null;
+  }
+
+  /// Affiche les bandeaux et met le focus sur le lecteur actif, en bas.
+  void _allerEnBas(String origine) {
+    if (_focusBandeBas.context == null) {
+      _allerALaBarre(origine); // pas de bandeau du bas : la barre, comme avant
+      return;
+    }
+    debugPrint("[Lecture] $origine : focus sur les lecteurs");
+    _montrerCommandes();
+    _focusBandeBas.requestFocus();
+  }
+
+  /// Dans un bandeau : ↑ (bas) ou ↓ (haut) rend le focus au lecteur ; ← → restent
+  /// dans le bandeau (portée de focus). Toute touche garde les bandeaux affichés.
+  KeyEventResult _toucheBandeau(KeyEvent event, {required bool haut}) {
+    if (event is KeyUpEvent || !CapacitesPlateforme.tv) return KeyEventResult.ignored;
+    final LogicalKeyboardKey k = event.logicalKey;
+    if (k == (haut ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.arrowUp)) {
+      if (event is KeyDownEvent) {
+        debugPrint("[Lecture] ${haut ? '↓' : '↑'} : retour au lecteur");
+        _focusLecteur.requestFocus();
+      }
+      return KeyEventResult.handled;
+    }
+    // vers l'extérieur de l'écran : rien (sinon le parcours irait dans la WebView)
+    if (k == (haut ? LogicalKeyboardKey.arrowUp : LogicalKeyboardKey.arrowDown)) {
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   /// Affiche la barre et met le focus sur son bouton Retour.
@@ -1143,16 +1315,15 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
           Text("Lecteurs du site", style: titre),
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final l in lecteurs)
-              ChoiceChip(
-                label: Text(l.libelle),
-                selected: l.actif,
-                onSelected: (_) => _choisirLecteur(l.index),
-              ),
+            for (final l in lecteurs) _puceLecteur(l),
           ]),
           const SizedBox(height: 6),
           Text("Repris des boutons de la page : toucher un lecteur appuie sur le bouton du site.",
               style: note),
+          if (lecteurs.any((l) => lecteurEvite(l.libelle, widget.selecteurs.eviter))) ...[
+            const SizedBox(height: 4),
+            Text("⊘ : lecteur souvent bloqué dans l'appli, jamais choisi d'office.", style: note),
+          ],
           if (_noteRetenu != null) ...[
             const SizedBox(height: 6),
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1208,6 +1379,14 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
                   label: const Text("Autre source"),
                 ),
                 const SizedBox(height: 8),
+                if (widget.selecteurs.debloquer != null) ...[
+                  FilledButton.tonalIcon(
+                    onPressed: _demanderDeblocage,
+                    icon: const Icon(Icons.shield_outlined),
+                    label: const Text("Retirer la protection du site…"),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 FilledButton.tonalIcon(
                   onPressed: () => _pageComplete(),
                   icon: const Icon(Icons.web_asset_rounded),
@@ -1263,13 +1442,20 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
   /// en bas (lecteurs du site, autre source), par-dessus la vidéo.
   Widget _commandesPaysage(ColorScheme cs, TextTheme tt) {
     final List<LecteurSite> lecteurs = _etatCinema?.lecteurs ?? const [];
+    // ↓ depuis le lecteur : la puce du lecteur actif, sinon la première
+    final int cibleBas = lecteurs.isEmpty
+        ? -1
+        : lecteurs.firstWhere((l) => l.actif, orElse: () => lecteurs.first).index;
     final EnTeteLecture? e = widget.enTete;
     final bool fleches = widget.enchainer != null && e?.episode != null;
     const Color fond = Color(0xB80F1015);
     return Column(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Container(
+        FocusScope(
+          node: _scopeHaut,
+          onKeyEvent: (_, e) => _toucheBandeau(e, haut: true),
+          child: Container(
           color: fond,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(children: [
@@ -1309,31 +1495,52 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
               ),
           ]),
         ),
-        Container(
+        ),
+        FocusScope(
+          node: _scopeBas,
+          onKeyEvent: (_, e) => _toucheBandeau(e, haut: false),
+          child: Container(
           color: fond,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(children: [
               for (final l in lecteurs) ...[
-                ChoiceChip(
-                  label: Text(l.libelle),
-                  selected: l.actif,
-                  onSelected: (_) => _choisirLecteur(l.index),
-                ),
+                _puceLecteur(l, focusNode: l.index == cibleBas ? _focusBandeBas : null),
                 const SizedBox(width: 8),
               ],
               TextButton.icon(
+                focusNode: lecteurs.isEmpty ? _focusBandeBas : null,
                 onPressed: _autreSource,
                 icon: const Icon(Icons.swap_horiz_rounded),
                 label: const Text("Autre source"),
               ),
+              // TV : seul chemin vers le retrait de la protection (l'aide
+              // « ne démarre pas » est sous le lecteur, en portrait)
+              if (widget.selecteurs.debloquer != null)
+                TextButton.icon(
+                  onPressed: _demanderDeblocage,
+                  icon: const Icon(Icons.shield_outlined),
+                  label: const Text("Lecteur bloqué ?"),
+                ),
             ]),
           ),
+        ),
         ),
       ],
     );
   }
+
+  /// Puce d'un lecteur du site ; ⊘ s'il est à éviter (liste du serveur).
+  Widget _puceLecteur(LecteurSite l, {FocusNode? focusNode}) => ChoiceChip(
+        focusNode: focusNode,
+        avatar: lecteurEvite(l.libelle, widget.selecteurs.eviter)
+            ? const Icon(Icons.do_not_disturb_on_outlined, size: 16)
+            : null,
+        label: Text(l.libelle),
+        selected: l.actif,
+        onSelected: (_) => _choisirLecteur(l.index),
+      );
 
   /// Titre de la barre : « Frieren », puis « S1·É3 · JustStream [VF] ».
   Widget _titre(ColorScheme cs, TextTheme tt) {
