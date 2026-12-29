@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -31,11 +32,11 @@ class PictureDownloader {
   /// [referer] : URL de la page (ou du site) d'où vient l'affiche,
   /// par ex. "https://voirdrama.to/". Indispensable pour les serveurs qui
   /// bloquent le « hotlinking » (erreur 403). Sans valeur, on utilise
-  /// l'origine de l'image elle-même.
+  /// l'origine de l'image elle-même ; une chaîne vide n'envoie aucun Referer.
   Future<bool> saveImage({required String url_poster, String? referer}) async {
     url_poster = adresseAbsolue(url_poster, referer);
     this._filePath =
-        File("${this._folderPicture.path}/${_fileNameFromUrl(url_poster)}");
+        File("${this._folderPicture.path}/${nomFichier(url_poster)}");
     return await this._downloadImage(
         file_path: this._filePath, url_poster: url_poster, referer: referer);
   }
@@ -53,13 +54,36 @@ class PictureDownloader {
     return page.resolveUri(uri).toString();
   }
 
-  /// Nom de fichier sans la query string (?w=300…), qui casserait le chemin.
-  String _fileNameFromUrl(String url_poster) {
-    final Uri? uri = Uri.tryParse(url_poster);
-    final String last = (uri != null && uri.pathSegments.isNotEmpty)
+  /// Le Referer envoyé : [referer] s'il est donné (vide = aucun), sinon l'origine de l'image.
+  static String refererAEnvoyer(String url, String? referer) {
+    final Uri? uri = Uri.tryParse(url);
+    return referer ?? (uri != null && uri.hasScheme ? "${uri.origin}/" : "");
+  }
+
+  /// Nom du fichier enregistré : celui de l'adresse, sans la query string
+  /// (?w=300…, qui casserait le chemin), plus une empreinte de l'adresse
+  /// entière. Sans elle, deux affiches de même nom s'écrasent : Kitsu nomme
+  /// ses images « …/7442/original.jpg », « …/1555/original.jpg ».
+  static String nomFichier(String url) {
+    final Uri? uri = Uri.tryParse(url);
+    final String dernier = (uri != null && uri.pathSegments.isNotEmpty)
         ? uri.pathSegments.last
-        : url_poster.split("/").last;
-    return last.isEmpty ? "poster_${url_poster.hashCode}.jpg" : last;
+        : url.split("/").last;
+    final String nom = dernier.isEmpty ? "poster.jpg" : dernier;
+    final int point = nom.lastIndexOf('.');
+    final String base = point > 0 ? nom.substring(0, point) : nom;
+    final String extension = point > 0 ? nom.substring(point) : '';
+    return "${base}_${_empreinte(url)}$extension";
+  }
+
+  /// FNV-1a sur 32 bits : la même adresse donne toujours le même nom, ce que
+  /// `String.hashCode` ne garantit pas d'un lancement à l'autre.
+  static String _empreinte(String texte) {
+    int h = 0x811c9dc5;
+    for (final int octet in utf8.encode(texte)) {
+      h = ((h ^ octet) * 0x01000193) & 0xffffffff;
+    }
+    return h.toRadixString(16).padLeft(8, '0');
   }
 
   Future<bool> _downloadImage(
@@ -79,9 +103,7 @@ class PictureDownloader {
   Future<Response> _getResponsePicture(
       {required String url_poster, String? referer}) async {
     late Response response_picture;
-    final Uri? uri = Uri.tryParse(url_poster);
-    final String referer_value =
-        referer ?? (uri != null && uri.hasScheme ? "${uri.origin}/" : "");
+    final String referer_value = refererAEnvoyer(url_poster, referer);
     try {
       response_picture = await Dio().get(url_poster,
           options: Options(

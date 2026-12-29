@@ -166,6 +166,8 @@ class ConvertisseurAjout {
       studio: liste(champs['studios']).join(', '),
       episodesParSaison: eps,
       urlPoster: affiche.startsWith('http') ? affiche : null,
+      // la fiche relue par l'aperçu porte aussi le champ (accord du 22/12) ; sinon celui de la carte
+      afficheSecours: VersionTrouvee.adresseSecours(details['affiche_secours']) ?? version.afficheSecours,
       avertissement: details['avertissement'] as String?,
       dejaPresent: dejaPresent,
     );

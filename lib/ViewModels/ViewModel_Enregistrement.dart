@@ -179,8 +179,10 @@ class ViewmodelEnregistrement {
       bool is_poster_saved = await picture_downloader.saveImage(
           url_poster: base_model.lienAffiche);
 
-      final File download_file = File(
-          "${folder_picture.path}/${this._getNameFilePosterToInclude(is_poster_saved: is_poster_saved, url_poster: base_model.lienAffiche)}");
+      // le chemin vient du téléchargeur : lui seul sait comment il nomme ses fichiers
+      final File download_file = is_poster_saved
+          ? picture_downloader.filePath
+          : File("${folder_picture.path}/visuals-NotFound-unsplash.jpg");
       (service_manager as VideoManager)
           .UpdateFieldPoster(base_model.titre, download_file.path);
     }
@@ -190,14 +192,6 @@ class ViewmodelEnregistrement {
       {required bool is_insert_completed, required String url_poster}) {
     return is_insert_completed &&
         this._isUrlImageHasValueAndComplete(url_poster);
-  }
-
-  String _getNameFilePosterToInclude(
-      {required bool is_poster_saved, required String url_poster}) {
-    if (is_poster_saved)
-      return url_poster.split("/").last;
-    else
-      return "visuals-NotFound-unsplash.jpg";
   }
 
   bool _isUrlImageHasValueAndComplete(String url_poster) {

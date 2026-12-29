@@ -17,4 +17,22 @@ void main() {
   test('adresse relative sans page d\'origine : inchangée', () {
     expect(PictureDownloader.adresseAbsolue('/a.jpg', null), '/a.jpg');
   });
+
+  test('nom de fichier : deux affiches Kitsu de même nom ne s\'écrasent pas', () {
+    const String base = 'https://media.kitsu.app/anime/poster_images';
+    final String a = PictureDownloader.nomFichier('$base/7442/original.jpg');
+    final String b = PictureDownloader.nomFichier('$base/1555/original.jpg');
+    expect(a, isNot(b));
+    expect(a, matches(RegExp(r'^original_[0-9a-f]{8}\.jpg$')));
+    expect(PictureDownloader.nomFichier('$base/7442/original.jpg'), a);
+  });
+
+  test('nom de fichier : sans query string, sans extension, sans nom', () {
+    expect(PictureDownloader.nomFichier('https://x.to/a.jpg?w=300'),
+        matches(RegExp(r'^a_[0-9a-f]{8}\.jpg$')));
+    expect(PictureDownloader.nomFichier('https://x.to/affiche'),
+        matches(RegExp(r'^affiche_[0-9a-f]{8}$')));
+    expect(PictureDownloader.nomFichier('https://x.to/images/'),
+        matches(RegExp(r'^poster_[0-9a-f]{8}\.jpg$')));
+  });
 }

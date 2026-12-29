@@ -28,6 +28,28 @@ class ComparateurSynchronisation {
   static bool afficheARemplacer(EtatLocal local, String? afficheServeur) =>
       !_vide(afficheServeur) && (_vide(local.lienAffiche) || !local.afficheExiste);
 
+  /// Les affiches à essayer : celle du site, puis `affiche_secours` (dans `fiche`, jamais dans `details`).
+  static List<AdresseAffiche> adressesAffiche(Map<String, dynamic> champs, Map<String, dynamic>? fiche) {
+    String lire(Object? v) => '${v ?? ''}'.trim();
+    final site = [lire(champs['url_poster']), lire(fiche?['url_poster'])].where((u) => u.isNotEmpty).firstOrNull;
+    final secours = lire(fiche?['affiche_secours']);
+    return [
+      if (site != null) (url: site, secours: false),
+      if (secours.startsWith('http') && secours != site) (url: secours, secours: true),
+    ];
+  }
+
+  /// Essaie les adresses dans l'ordre et rend la première téléchargée, ou null. Le repli joue sur l'ÉCHEC du
+  /// téléchargement, pas seulement sur l'absence d'adresse : des affiches de VoirAnime existent dans l'index mais
+  /// répondent 404. Referer : la fiche pour le site, aucun (chaîne vide) pour le secours.
+  static Future<AdresseAffiche?> premiereTelechargee(List<AdresseAffiche> adresses, String? urlFiche,
+      Future<bool> Function(String url, String? referer) telecharger) async {
+    for (final a in adresses) {
+      if (await telecharger(a.url, a.secours ? '' : urlFiche)) return a;
+    }
+    return null;
+  }
+
   static List<Changement> comparer(EtatLocal local, Map<String, dynamic>? details, Map<String, dynamic>? fiche) {
     final out = <Changement>[];
     if (details == null) return out;
@@ -54,11 +76,12 @@ class ComparateurSynchronisation {
       out.add(Changement(TypeChangement.annee, local.dateParution ?? '(vide)', date, valeur: date));
     }
 
-    final affiche = '${champs['url_poster'] ?? fiche?['url_poster'] ?? ''}';
+    final affiches = adressesAffiche(champs, fiche);
+    final affiche = affiches.firstOrNull?.url;
     if (afficheARemplacer(local, affiche)) {
       out.add(Changement(TypeChangement.affiche,
-          _vide(local.lienAffiche) ? '(aucune)' : '${local.lienAffiche} (introuvable sur l\'appareil)', affiche,
-          valeur: affiche));
+          _vide(local.lienAffiche) ? '(aucune)' : '${local.lienAffiche} (introuvable sur l\'appareil)', affiche!,
+          valeur: affiche, affiches: affiches));
     }
 
     if (local.estSerie) {
