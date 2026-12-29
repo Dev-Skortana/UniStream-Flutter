@@ -586,6 +586,7 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
     if (relance != null) {
       debugPrint("[Cinéma] $_nomDuSite : relance après le changement de lecteur : $relance "
           "(${m?['clics']} clic(s) sur ▶, ${m?['ms']} ms)");
+      if (relance == 'lecteur chargé') _lecteurPret();
       return;
     }
     final Object? r = m?['debloquer'];
@@ -596,6 +597,28 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
         content: Text(r == 'introuvable'
             ? "Le site ne propose pas de retirer la protection sur cette page."
             : "Le site n'a pas confirmé : essaie la page complète.")));
+  }
+
+  /// Le nouveau lecteur est chargé. Beaucoup attendent encore leur propre ▶ :
+  /// il est dans une iframe d'un autre site, l'appli ne peut ni le cliquer par
+  /// script ni savoir si la vidéo joue. Pas de toucher automatique : il
+  /// mettrait en pause un lecteur qui démarre seul. Le geste est préparé : sur
+  /// TV, la télécommande revient au lecteur, et OK suffit.
+  void _lecteurPret() {
+    if (!mounted || !_cinema) return;
+    final bool tv = CapacitesPlateforme.tv;
+    // seulement si l'utilisateur est resté sur les puces des lecteurs
+    if (tv && _scopeBas.hasFocus) {
+      debugPrint("[Lecture] lecteur prêt : focus rendu au lecteur");
+      _focusLecteur.requestFocus();
+    }
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+          duration: const Duration(seconds: 5),
+          content: Text(tv
+              ? "Lecteur prêt. Si la vidéo ne démarre pas, appuie sur OK."
+              : "Lecteur prêt. Si la vidéo ne démarre pas, touche ▶ dans le lecteur.")));
   }
 
   void _pageComplete({bool introuvable = false}) {
