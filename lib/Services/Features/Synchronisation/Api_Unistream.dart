@@ -196,6 +196,11 @@ class ApiUnistream {
     return r == null ? null : r['assistant'] == true;
   }
 
+  /// Domaines actuels des sites (contrat du 29/12) : `{export, sites: [{nom, url, anciennes}]}`.
+  /// 503 si le serveur n'a aucun export lisible.
+  Future<Object?> sites() async =>
+      await _envoyer('GET', '/v1/sites', null, const Duration(seconds: 10));
+
   // ── Le reste est inchangé ──────────────────────────────────────────────
 
   Future<({List<dynamic> resultats, int total})> rechercher(String q, {int limite = 200}) async {
