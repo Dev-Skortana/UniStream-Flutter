@@ -627,16 +627,20 @@ class ScriptsCinema {
         apresChoix();
         return true;
       }
-      // option d'une liste refermée : on la rouvre, puis on cherche la même
+      // option d'une liste refermée : on la rouvre, puis on cherche la même.
+      // Deux lecteurs peuvent porter le même nom (FRAnime : SMOOTHPRE deux
+      // fois) : c'est son rang parmi ceux de ce nom qui la désigne.
       if (!CONF.ouvrir || !CONF.boutons) return false;
+      var rang = 0;
+      for (var h = 0; h < i; h++) if (groupe[h].libelle === g.libelle) rang++;
       ouverteLe = 0;
       ouvrirListe();
       var depart = Date.now(), limite = depart + 8000, rouverte = false;
       (function essai() {
         var b = [];
         try { b = document.querySelectorAll(CONF.boutons); } catch (x) {}
-        for (var k = 0; k < b.length; k++) {
-          if (texte(b[k]) !== g.libelle) continue;
+        for (var k = 0, vus = 0; k < b.length; k++) {
+          if (texte(b[k]) !== g.libelle || vus++ < rang) continue;
           if (estActif(b[k])) { rendreCompte({ choix: g.libelle, resultat: 'déjà actif', ms: Date.now() - depart }); return; }
           b[k].click();
           rendreCompte({ choix: g.libelle, resultat: 'fait', ms: Date.now() - depart });

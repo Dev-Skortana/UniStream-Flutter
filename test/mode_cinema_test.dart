@@ -185,6 +185,9 @@ void main() {
       // l'option active n'est jamais recliquée (elle rechargerait le lecteur)
       expect(js, contains('if (estActif(g.el)) { rendreCompte('));
       expect(js, contains("if (estActif(b[k])) { rendreCompte({ choix: g.libelle, resultat: 'déjà actif'"));
+      // deux lecteurs de même nom (SMOOTHPRE) : retrouvés par leur rang
+      expect(js, contains('groupe[h].libelle === g.libelle'));
+      expect(js, contains('vus++ < rang'));
       // le stick met plusieurs secondes à réagir : 8 s pour retrouver l'option, 25 s pour relancer
       expect(js, contains('limite = depart + 8000'));
       expect(js, contains('limite = depart + 25000'));
