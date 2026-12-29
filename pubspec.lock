@@ -470,8 +470,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/gathering_datas_videos_from_web"
-      ref: "6a3c5c3"
-      resolved-ref: "6a3c5c39606092fe17f3ecd864aa5a99e2a980c8"
+      ref: "91a9ec5"
+      resolved-ref: "91a9ec5d96a471d24469a38c7b6c6db327fd0f3a"
       url: "https://github.com/Dev-Skortana/unistream_packages.git"
     source: git
     version: "0.0.1"
@@ -479,8 +479,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/gathering_urls_videos_from_web"
-      ref: "6a3c5c3"
-      resolved-ref: "6a3c5c39606092fe17f3ecd864aa5a99e2a980c8"
+      ref: "91a9ec5"
+      resolved-ref: "91a9ec5d96a471d24469a38c7b6c6db327fd0f3a"
       url: "https://github.com/Dev-Skortana/unistream_packages.git"
     source: git
     version: "0.0.1"
