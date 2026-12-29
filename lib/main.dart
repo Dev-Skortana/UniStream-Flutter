@@ -13,6 +13,7 @@ import 'package:unistream/Helpers/Manager_Of_Location_Folder_File_Of_App.dart';
 import 'package:unistream/Services/Databases/Reboot_Database_Manager.dart';
 import 'package:unistream/Services/Features/Plateforme/Capacites_Plateforme.dart';
 import 'package:unistream/Services/Features/Synchronisation/Api_Unistream.dart';
+import 'package:unistream/Services/Features/Synchronisation/Domaines_Sites.dart';
 import 'package:unistream/Views/Helpers/Defilement_Focus.dart';
 import 'package:unistream/Views/Helpers/Retour_Clavier.dart';
 import 'package:unistream/Views/Helpers/Son_Demarrage.dart';
@@ -70,6 +71,9 @@ void main() async {
     ],
     child: const MyApp(),
   ));
+  // Domaines des sites, pour la recherche de l'appareil et Enregistrements.
+  // Après runApp et sans await : l'ouverture n'attend jamais le serveur.
+  if (CapacitesPlateforme.rechercheAppareil) DomainesSites.demarrer();
 }
 
 Future<void> saveFilesIntoApp() async {
