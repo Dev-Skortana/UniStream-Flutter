@@ -571,18 +571,32 @@ class ScriptsCinema {
   }
 
   // Après un changement de lecteur, le site peut ramener son bouton ▶
-  // (FRAnime) : il est cliqué une fois, dès qu'il est là et que le lecteur
-  // du serveur ne l'est plus. Jamais au premier chargement de la page.
-  // Délais larges : sur le Mi TV Stick, une page met plusieurs secondes à
-  // réagir (2 s ne suffisaient pas : le choix d'office était perdu).
+  // (FRAnime) : il est cliqué dès qu'il est là et que le lecteur du serveur
+  // ne l'est plus. Jamais au premier chargement de la page. Un seul clic ne
+  // suffit pas toujours : parti avant que le site ait fini de changer de
+  // lecteur, il est perdu et ▶ revient. On vérifie donc que le lecteur arrive
+  // et RESTE 2 s ; sinon, nouveau clic (3 au plus, à 4 s d'écart). Le résultat
+  // est toujours rendu à l'appli. Délais larges : le Mi TV Stick met
+  // plusieurs secondes à réagir.
+  var relanceEnCours = 0;
   function lancerApres() {
     if (!CONF.lancer) return;
-    var limite = Date.now() + 15000;
+    var moi = ++relanceEnCours, depart = Date.now(), limite = depart + 25000;
+    var clics = 0, dernierClic = 0, presentDepuis = 0;
+    function conclure(r) { rendreCompte({ relance: r, clics: clics, ms: Date.now() - depart }); }
     setTimeout(function essai() {
-      var b = null;
-      try { b = document.querySelector(CONF.lancer); } catch (x) { return; }
-      if (b && !parServeur()) { b.click(); rendreCompte({ choix: 'lecture', resultat: 'lancée' }); return; }
-      if (Date.now() < limite) setTimeout(essai, 200);
+      if (moi !== relanceEnCours) return; // un autre lecteur a été choisi entre-temps
+      var t = Date.now(), b = null;
+      try { b = document.querySelector(CONF.lancer); } catch (x) { conclure('sélecteur refusé'); return; }
+      if (parServeur()) {
+        if (!presentDepuis) presentDepuis = t;
+        if (clics && t - presentDepuis >= 2000) { conclure('lecteur chargé'); return; }
+      } else {
+        presentDepuis = 0;
+        if (b && clics < 3 && t - dernierClic >= 4000) { clics++; dernierClic = t; b.click(); }
+      }
+      if (t < limite) { setTimeout(essai, 200); return; }
+      conclure(parServeur() ? 'lecteur présent, ▶ jamais revenu' : clics ? '▶ sans effet' : '▶ introuvable');
     }, 300);
   }
   function apresChoix() {
@@ -607,7 +621,8 @@ class ScriptsCinema {
         return true;
       }
       if (document.contains(g.el)) {
-        if (estActif(g.el)) return false;
+        if (estActif(g.el)) { rendreCompte({ choix: g.libelle || texte(g.el), resultat: 'déjà actif' }); return false; }
+        rendreCompte({ choix: g.libelle || texte(g.el), resultat: 'fait (liste ouverte)' });
         g.el.click();
         apresChoix();
         return true;

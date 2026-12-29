@@ -183,11 +183,15 @@ void main() {
       expect(js, contains('var place = placeDuServeur();'));
       expect(js, contains('lecteurReel(placeDuServeur() ? lecteur : null)'));
       // l'option active n'est jamais recliquée (elle rechargerait le lecteur)
-      expect(js, contains('if (estActif(g.el)) return false;'));
+      expect(js, contains('if (estActif(g.el)) { rendreCompte('));
       expect(js, contains("if (estActif(b[k])) { rendreCompte({ choix: g.libelle, resultat: 'déjà actif'"));
-      // le stick met plusieurs secondes à réagir : 8 s pour retrouver l'option, 15 s pour ▶
+      // le stick met plusieurs secondes à réagir : 8 s pour retrouver l'option, 25 s pour relancer
       expect(js, contains('limite = depart + 8000'));
-      expect(js, contains('var limite = Date.now() + 15000;'));
+      expect(js, contains('limite = depart + 25000'));
+      // ▶ recliqué si le lecteur n'arrive pas ou ne reste pas ; le résultat est toujours tracé
+      expect(js, contains('clics < 3 && t - dernierClic >= 4000'));
+      expect(js, contains("conclure('lecteur chargé')"));
+      expect(js, contains("'▶ sans effet' : '▶ introuvable'"));
       // retrait de la protection : deux boutons de même texte, comptes rendus sur leur canal
       expect(js, contains("callHandler('cinema_action'"));
       expect(js, contains('premiers.indexOf(b) < 0'));

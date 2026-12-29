@@ -582,6 +582,12 @@ class _ViewWatchvideoState extends State<ViewWatchvideo> {
           "${m?['ms'] == null ? '' : ' (${m?['ms']} ms)'}");
       return;
     }
+    final Object? relance = m?['relance'];
+    if (relance != null) {
+      debugPrint("[Cinéma] $_nomDuSite : relance après le changement de lecteur : $relance "
+          "(${m?['clics']} clic(s) sur ▶, ${m?['ms']} ms)");
+      return;
+    }
     final Object? r = m?['debloquer'];
     if (r == null || !mounted) return;
     debugPrint("[Cinéma] $_nomDuSite : retrait de la protection : $r");
